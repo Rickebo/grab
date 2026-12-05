@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import ".."
+import "../components"
 import "../logic/SelectionMath.js" as SelectionMath
 import "fixtures"
 
@@ -101,6 +102,7 @@ Item {
         }
 
         function cleanup() {
+            Theme.textScale = 1.0;
             if (win)
                 win.visible = false;
         }
@@ -573,10 +575,12 @@ Item {
 
         function test_toolbarFitsNarrowWindows_data() {      // R1-03
             return [{ tag: "wide", width: 1000 }, { tag: "medium", width: 520 }, { tag: "narrow", width: 300 },
-                    { tag: "tiny", width: 150 }];
+                    { tag: "tiny", width: 150 }, { tag: "large text", width: 520, textScale: 2.0 },
+                    { tag: "large text narrow", width: 300, textScale: 2.0 }];
         }
 
         function test_toolbarFitsNarrowWindows(data) {
+            Theme.textScale = data.textScale || 1.0;
             open({ width: data.width, height: 600 });
             keyClick(Qt.Key_Right);
             var toolbar = child("toolbar"), dock = child("dock");
