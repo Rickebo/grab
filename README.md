@@ -13,7 +13,8 @@ Leave retention at the server default to use the operator's policy.
 - Bind `grab snip` to a custom KDE keyboard shortcut, such as Print Screen.
   In the overlay, drag a region and press Enter to upload. Escape cancels.
 - Run `grab upload <path>` from the terminal or choose **Upload and copy link**
-  in Dolphin. A directory is archived before upload. The terminal prints share
+  in Dolphin. A directory is archived before upload. The archive includes dotfiles and
+  skips symbolic links. The terminal prints share
   URLs to stdout.
 - On Wayland, install `wl-clipboard` to copy links. On X11, install `xclip`.
   Dolphin notifications use `notify-send` when available.
@@ -46,7 +47,9 @@ server stores file contents and SQLite metadata there.
 To deploy the Helm chart from `oci://ghcr.io/rickebo/charts/grab`, set
 `publicUrl` and `existingSecret`. The Secret's default key is `token`.
 Enable the optional Ingress or route traffic to the Service from your existing
-reverse proxy. Configure any proxy upload limit to match the server.
+reverse proxy. Configure any proxy upload limit to match the server. For a
+private GHCR image, set `imagePullSecrets` to a list containing the name of a
+registry Secret.
 
 ## Build from source
 

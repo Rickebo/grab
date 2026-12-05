@@ -2,6 +2,7 @@ image:
   repository: ghcr.io/rickebo/grab
   tag: ""
   pullPolicy: IfNotPresent
+imagePullSecrets: []
 
 publicUrl: ""
 existingSecret: ""
