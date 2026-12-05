@@ -183,7 +183,7 @@ Generic contextual help (shown under the verbatim `status`, never chosen by clas
 
 **F1 Region snip by mouse**
 1. User presses the bound key; KDE runs `grab snip`. Core captures (first time: portal consent, system UI).
-2. S1 appears on that monitor: frame dimmed, hint pill "Drag to select · D full display · Esc cancel".
+2. S1 appears on that monitor: frame dimmed, hint pill "Drag to select · D full display · Esc discards · F1 keys".
 3. User drags; live readout `1280 × 720` in physical px; magnifier at the moving corner.
 4. User adjusts with handles or drags inside to move.
 5. User presses Enter or clicks **Upload**. QML calls `confirm(...)` once (snapped args, 4.3).
@@ -207,17 +207,22 @@ and the button's description show the reason (P1 or default text); screen reader
 
 **F5 Failure and retry**
 1. Enter, uploading, then `statusKind == "error"`.
-2. Error banner: icon + generic headline "Upload failed" + `status` verbatim (e.g. "Server rejected
-   token (401)…") + generic help (3.2); selection restored with handles; buttons **Retry** (default),
-   **Cancel**.
+2. Error card: icon + generic headline "Upload failed" + `status` verbatim (e.g. "The server rejected
+   the upload token. Check it in grab settings.") + generic help that does not depend on the kind of
+   error ("If the server address or token changed, run `grab settings` and fix it there. Otherwise
+   choose Retry; your selection is kept."). The selection stays visible but is locked and its handles
+   are hidden; Tab stays inside the card. Buttons **Retry** (default), **Adjust selection**,
+   **Discard** (R1-06, R1-07).
 3. Enter/Retry calls `confirm()` with the identical args (or `confirmFull()` if the last action was full).
-4. Alternatively the user edits the selection first; Enter then uploads the edited rect.
-5. Esc / Cancel calls `cancel()`: overlay closes and the screenshot is discarded (banner says so).
+4. Alternatively **Adjust selection** puts the error aside: the handles return, the user edits, and
+   Enter uploads the edited rect.
+5. Esc / Discard calls `cancel()`: "Screenshot discarded" is announced and the overlay closes.
 
 **F6 Cancel and abort**
-- Idle (initial/selected/error): Esc, right-click without selection, or **Cancel** calls `cancel()`;
-  nothing uploaded or copied. While dragging, Esc only aborts the drag.
-- Busy: Esc or **Cancel upload** calls `cancel()` once, which aborts the HTTP request; QML returns to the
+- Idle (initial/selected/error): Esc, right-click without selection, or **Discard** calls `cancel()`;
+  nothing uploaded or copied; "Screenshot discarded" is announced (R1-08). While dragging, Esc only
+  aborts the drag.
+- Busy: Esc or **Stop upload** calls `cancel()` once, which aborts the HTTP request; QML returns to the
   selected state with the same selection; Enter re-uploads; a second Esc (now idle) dismisses.
 
 **F7 Success with copy failure**: `statusKind == "success"`, `copied == false`: show URL (selectable,
@@ -261,7 +266,7 @@ entry first." Status line "grab can't detect whether the shortcut is set."
    transcript and the notification only.
 
 **F13 Bad token**: Test gives `statusKind == "error"`; the error card shows "Connection test failed",
-the `status` text verbatim (e.g. "401 Unauthorized: token rejected") and the generic help. User
+the `status` text verbatim (e.g. "The server rejected the upload token. Check it in grab settings.") and the generic help. User
 pastes a new token; any stale result card is marked "Settings changed since last test"; Test again; Save.
 
 **F14 Self-signed HTTPS**: Test fails with core's certificate message in `status`; the generic help
@@ -276,12 +281,12 @@ QML-owned states plus states derived from `statusKind`. Busy states ignore point
 | guard | C++ calls `showFullScreen()` (root starts `visible: false`) | frame, no hint yet | all input ignored for `inputGuardMs` (150 ms) after first frame; auto-repeat Enter always ignored |
 | initial | no selection, `statusKind` idle | dim scrim, hint pill, crosshair, magnifier + coords, mode switcher (Region/Display/Window-disabled) | drag ≥ start-drag distance: dragging; click: no-op; Arrow: default 50% rect; D/Ctrl+A: display; Enter: hint "Select an area first"; Esc/right-click: `cancel()` |
 | dragging | press+move | rect undimmed inside, readout near pointer, Shift = square | release ≥ 4x4 phys: selected (never confirms unless `confirmOnRelease`); smaller: initial; Esc/right-click: abort drag to initial |
-| selected | release, arrows, Retry state edit | two-tone border, 8 handles, readout `W × H` + `x, y`, toolbar at rect (Upload, Cancel, modes) | drag inside: move; handle: resize (flip past opposite edge); drag outside: new selection; Enter/Upload: confirmPending; double-click inside: confirm only if `doubleClickConfirms`; right-click: clear; Esc: `cancel()` |
+| selected | release, arrows, Retry state edit | two-tone border, 8 handles, readout `W × H` + `x, y`, toolbar at rect (modes, Upload, Discard, help); 16 px clear of the handles: below, else above, else inside; with large text or a small screen it drops key caps, then labels, then wraps (R1-03) | drag inside: move; handle: resize (flip past opposite edge); drag outside: new selection; Enter/Upload: confirmPending; double-click inside: confirm only if `doubleClickConfirms`; right-click: clear; Esc: `cancel()` |
 | adjusting | move/resize in progress | as selected, focused handle 12 px + ring | release/key-up: selected; clamp to frame |
 | display | D/Ctrl+A/Display button | whole frame outlined, readout `imageWidth × imageHeight`, no handles | Enter: `confirmFull()`; drag/arrows/handles: switch to Region with the full rect; R: region; Esc: `cancel()` |
 | confirmPending | confirm/confirmFull called | selection frozen | swallow further confirms until `busy` or `statusKind` changes; release after 2 s if nothing changes |
-| uploading | `busy` / `statusKind == "uploading"` | selection kept, handles hidden, outside dimmed more, progress bar (`progress >= 0`) or indeterminate (static "Uploading…" with reduced motion), **Cancel upload**, hint "Esc cancels the upload" | Esc/Cancel upload: `cancel()` once (abort, selection kept; returns to selected when not busy); everything else ignored |
-| error | `statusKind == "error"` | handles back, error banner: icon, "Upload failed", `status` verbatim, generic help, Retry (default), Cancel, note "Closing discards this screenshot" | Enter/Retry: same confirm call; edits allowed; Esc/Cancel: `cancel()` |
+| uploading | `busy` / `statusKind == "uploading"` | selection kept, handles hidden, outside dimmed more, progress bar (`progress >= 0`) or indeterminate (static "Uploading…" with reduced motion), **Stop upload**, hint "Esc stops the upload" | Esc/Stop upload: `cancel()` once (abort, selection kept; returns to selected when not busy); everything else ignored |
+| error | `statusKind == "error"` | selection shown but locked, handles hidden, error card: icon, "Upload failed", `status` verbatim, generic help, Retry (default), Adjust selection, Discard | Enter/Retry: same confirm call; Tab stays in the card; Adjust selection: back to selected (error put aside until the next request); Esc/Discard: `cancel()` |
 | success | `statusKind == "success"`, `copied` | check icon, "Link copied", URL | Ctrl+C: copy URL again; core auto-closes ~1.5 s |
 | successCopyFailed | success, `!copied` | warning icon, URL selectable, "Copy failed — copy manually", **Copy again** focused, **Close** | Enter/Copy again: `retryCopy()`; Ctrl+C: QML copies the URL; Esc/Close: `cancel()`; stays open until dismissed |
 | help | F1 / ? | key reference sheet over the frame | F1/?/Esc: close help |
@@ -323,10 +328,16 @@ Sidebar (one tab stop, Up/Down inside, Ctrl+1..4): **Upload**, **Files & archive
 **Shortcut**. Shared footer on all pages: left status line (live region), right **Test connection**,
 **Revert**, **Save**.
 
-- **Upload**: profile row "Home server" (static; "Add profile" disabled, Coming later); provider list
-  HTTP(S) live, S3/FTP/FTPS/SFTP disabled with "Coming later" badge (focusable, announced "unavailable,
-  coming later", open no form); Server URL; Access token (masked, Show/Hide, Paste); Retention (chips +
-  spin box, sentence, never-deletes note); "What this server supports" strip; result card.
+- **Upload** (R1-01): one row "Uploads go to: Home server, HTTP(S) grab server, Live"; Server URL;
+  Access token (masked, Show/Hide, Paste); Retention (chips + spin box, sentence, never-deletes note);
+  "What this server supports" strip; then a collapsed disclosure "More providers: S3, FTP, FTPS, SFTP
+  (coming later)" holding S3/FTP/FTPS/SFTP and "Add profile" as focusable, unavailable rows (name +
+  reason, open no form) and the capability matrix. At 1200x800 the first view shows the URL, the
+  token and Test/Save.
+- **Result card** (R1-02): between the pages and the footer, visible on every page, dismissable. A
+  finished test announces core's status text. Editing the URL or token afterwards marks the card and
+  the footer "Settings changed since last test".
+- **Footer**: Test connection is hidden on the Capture and Shortcut pages (R1-12).
 - **Files & archives**: archive format radios, trade-off text, filename preview, scope note.
 - **Capture**: fixed statements: "grab uploads only when you press Enter or Upload. A single click or
   releasing the mouse never uploads." "Available: Region, Display. Window capture: not available yet."
@@ -363,6 +374,11 @@ Field rules:
 | Max upload size | Reported by server after Test | 5 GiB single PUT | Server-dependent | Server-dependent | Server-dependent |
 | Folders | Archive (zip/tar.zst) | Archive | Archive | Archive | Archive |
 
+The UI shows the same facts in plainer words (R1-18): "Access token", "Encrypted connection: Yes with
+https, no with http", "Share link: Made by the server / Needs a public address", "Expiry set in grab",
+"Largest upload: Shown after Test connection / 5 GB per file / Set by the server", "Folders: One archive
+(ZIP or tar.zst)".
+
 Strip on the Upload page (HTTP): Share link, Server-side retention, Max file size ("Not known yet — run
 Test connection" / "Up to 512 MB, reported by server"), Folder upload, Encryption. Icon + word, never color
 alone.
@@ -380,7 +396,7 @@ alone.
 | Arrow | initial: create centered 50% rect. selected: move 1 physical px (focused handle: move that edge/corner) |
 | Shift+Arrow | move/resize by 10 physical px |
 | Ctrl+Arrow / Ctrl+Shift+Arrow | resize from bottom-right by 1 / 10 px (Right/Down grow, Left/Up shrink) |
-| Tab / Shift+Tab | selection body → handles NW, N, NE, E, SE, S, SW, W → toolbar (Region, Display, Window(disabled, focusable), Upload, Cancel) → body |
+| Tab / Shift+Tab | selection body → handles NW, N, NE, E, SE, S, SW, W → toolbar (Region, Display, Window(disabled, focusable), Upload, Discard, Keyboard help) → body. In the error state: Retry → Adjust selection → Discard only |
 | D or Ctrl+A | Display mode (still needs Enter) |
 | R | Region mode |
 | W | Window mode: disabled, show and announce reason |
@@ -496,7 +512,7 @@ external CDNs or proprietary assets.
 - **SNIP-11** [P][Q] Tab cycles body, 8 handles, toolbar in the documented order with a visible focus ring each step.
 - **SNIP-12** [P][Q] Region, Display and Window controls are all visible. With `capabilities.activeWindow`, `windowPick` and `coveredWindows` false, Window is disabled, `W` leaves the mode unchanged, and the reason is visible text and in `Accessible.description`. If `capabilities` is absent, only Region is enabled; Display is enabled only when `capabilities.fullDisplay` is true and `confirmFull` exists.
 - **SNIP-13** [Q] `D` selects the full frame without calling anything; the following Enter calls `confirmFull()` exactly once and `confirm` zero times.
-- **SNIP-14** [P][Q] While `busy`: handles hidden, selection edits and Enter ignored, progress shown (determinate when `progress >= 0`, indeterminate at -1), Upload disabled, Cancel upload visible.
+- **SNIP-14** [P][Q] While `busy`: handles hidden, selection edits and Enter ignored, progress shown (determinate when `progress >= 0`, indeterminate at -1), Upload disabled, Stop upload visible.
 - **SNIP-15** [Q] Esc while `busy` calls `cancel()` exactly once and never closes the window from QML; when the fixture returns to idle the selection is unchanged and Enter calls `confirm` with identical arguments; a second Esc (idle) calls `cancel()` again to dismiss.
 - **SNIP-16** [P][Q] On `statusKind == "error"`: handles restored, `controller.status` shown verbatim with icon, the generic headline "Upload failed" and generic help (no error classification), Retry focused; Enter/Retry repeats the previous call (`confirm` with identical args or `confirmFull`).
 - **SNIP-17** [Q] After an error the user may edit the selection; Enter then confirms the edited rect.

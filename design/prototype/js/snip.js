@@ -27,7 +27,7 @@ var Snip = (function () {
         function finish(scn) {
             var err = { serverError: "Server returned 500 Internal Server Error.",
                         networkError: "Could not reach grab.home.lan:8443: connection refused.",
-                        authError: "Server rejected the token (401 Unauthorized)." }[scn];
+                        authError: "The server rejected the upload token. Check it in grab settings." }[scn];
             if (scn === "errorThenSuccess" && attempts === 1) err = "Server returned 503 Service Unavailable.";
             if (err) { set({ busy: false, statusKind: "error", status: err, progress: -1 }); return; }
             var url = "https://grab.home.lan/s/7Hq2mZ.png";
@@ -87,7 +87,7 @@ var Snip = (function () {
     function state() {
         if (!isOpen) return "closed";
         if (ctl.busy || ctl.statusKind === "uploading") return "uploading";
-        if (ctl.statusKind === "error") return "error";
+        if (ctl.statusKind === "error" && !st.errorDismissed) return "error";
         if (ctl.statusKind === "success") return ctl.copied ? "success" : "successCopyFailed";
         if (st.drag && st.drag.kind === "new" && st.drag.started) return "dragging";
         if (st.drag && st.drag.kind !== "new") return "adjusting";
@@ -96,7 +96,7 @@ var Snip = (function () {
     }
     function canEdit() {
         var s = state();
-        return !st.pending && s !== "uploading" && s !== "success" && s !== "successCopyFailed";
+        return !st.pending && s !== "uploading" && s !== "error" && s !== "success" && s !== "successCopyFailed";
     }
     function displayEnabled() {
         return !!(ctl.capabilities && ctl.capabilities.fullDisplay === true && typeof ctl.confirmFull === "function");
@@ -146,7 +146,7 @@ var Snip = (function () {
         } else {
             place($("scrim-full"), 0, 0, W, H);
         }
-        var handles = s === "selected" || s === "adjusting" || s === "error";
+        var handles = s === "selected" || s === "adjusting";   // they rest while a status card is shown
         root.classList.toggle("no-handles", !handles);
         selEl.setAttribute("aria-label", s === "display" ? "Whole display selected" : "Selection");
 
@@ -204,32 +204,55 @@ var Snip = (function () {
                 : "The upload finished, but grab couldn't put the link on the clipboard. Select the link and press Ctrl+C, or try again.";
         }
 
-        // Dock position: at the selection, or top center when there is none.
+        // Toolbar collapse steps when it does not fit (large text, small screens):
+        // 0 = labels and key caps, 1 = labels, 2 = icons only, wrapping to a second row if needed.
+        if (!panelState) {
+            var tb = $("snip-toolbar");
+            $("snip-dock").style.left = "0px";         // measure with the full width available
+            for (var level = 0; level <= 2; level++) {
+                root.dataset.toolbar = String(level);
+                if (tb.scrollWidth <= tb.clientWidth + 1) break;
+            }
+        }
+
+        // Dock position: at the selection (16 px clear of the handles), or top center when there is none.
         var dock = $("snip-dock");
         var dw = dock.offsetWidth, dh = dock.offsetHeight, pos;
-        if (hasRect && s !== "dragging") pos = M.dockPosition(lr, dw, dh, W, H, 8);
+        if (hasRect && s !== "dragging") pos = M.dockPosition(lr, dw, dh, W, H, 8, 16);
         else pos = { x: Math.round((W - dw) / 2), y: 16 };
         place(dock, pos.x, pos.y);
         dock.style.visibility = s === "dragging" ? "hidden" : "visible";
 
-        // Hint line.
+        // Hint line: derived from the state and mode. A transient message about an earlier
+        // state is dropped as soon as either changes.
+        var hintKey = s + "|" + st.mode;
+        if (hintKey !== st.hintKey) {
+            if (st.hintKey && st.hintMsg) { st.hintMsg = ""; clearTimeout(st.hintTimer); }
+            st.hintKey = hintKey;
+        }
         var hint = $("snip-hint");
         hint.classList.toggle("is-alert", !!st.hintMsg);
         hint.textContent = st.hintMsg || {
-            initial: "Drag to select · D full display · Esc cancel · F1 keys",
+            initial: "Drag to select · D full display · Esc discards · F1 keys",
             dragging: "Release to finish · Shift for a square · Esc cancels the drag",
-            selected: "Enter uploads · Arrows move · Tab reaches the handles · Esc cancel",
+            selected: "Enter uploads · Arrows move · Tab reaches the handles · Esc discards",
             adjusting: "Release to finish · Esc cancels the change",
-            display: "Enter uploads the whole display · R region · Esc cancel",
-            uploading: "Esc cancels the upload",
-            error: "Enter retries · Esc closes and discards this screenshot",
+            display: "Enter uploads the whole display · R region · Esc discards",
+            uploading: "Esc stops the upload",
+            error: "Enter retries · Esc discards this screenshot",
             success: "",
             successCopyFailed: "Enter tries the copy again · Esc closes"
         }[s];
 
         // Keep the hint clear of the dock: it moves to the top edge when the dock sits at the bottom.
-        hint.classList.remove("at-top");
+        hint.classList.remove("at-top", "is-aside");
         if (pos.y + dh > H - hint.offsetHeight - 24 && pos.y > hint.offsetHeight + 40) hint.classList.add("at-top");
+        // On a crowded screen the size readout matters more than the standing hint: the hint
+        // steps aside (it stays available as the overlay's description and under F1).
+        // Messages that answer a key press are always shown.
+        var hr = hint.getBoundingClientRect(), rr = readout.getBoundingClientRect();
+        var covers = hasRect && hr.left < rr.right && rr.left < hr.right && hr.top < rr.bottom && rr.top < hr.bottom;
+        hint.classList.toggle("is-aside", covers && !st.hintMsg);
 
         renderMagnifier(s);
         fixFocus(s);
@@ -266,7 +289,7 @@ var Snip = (function () {
         case "selected": case "adjusting": return [selEl].concat(handles, toolbar);
         case "display": return [selEl].concat(toolbar);
         case "uploading": return [root, $("snip-abort")];
-        case "error": return (st.mode === "display" ? [selEl] : [selEl].concat(handles)).concat([$("snip-error-cancel"), $("snip-retry")]);
+        case "error": return [$("snip-retry"), $("snip-adjust"), $("snip-error-cancel")];   // Tab stays in the card
         case "successCopyFailed": return [$("snip-result-url"), $("snip-close"), $("snip-copy")];
         default: return [root];
         }
@@ -282,7 +305,7 @@ var Snip = (function () {
             if (s === "error") { focusEl($("snip-retry")); return; }
             if (s === "successCopyFailed") { focusEl($("snip-copy")); return; }
             if (s === "uploading" || s === "success") { focusEl(root); return; }
-            if (prev === "uploading" && (s === "selected" || s === "display")) { focusEl(selEl); return; }
+            if ((prev === "uploading" || prev === "error") && (s === "selected" || s === "display")) { focusEl(selEl); return; }
         }
         var order = focusOrder(s);
         if (order.indexOf(document.activeElement) < 0) focusEl(order[0]);
@@ -325,6 +348,7 @@ var Snip = (function () {
         if (kind !== st.lastKind) {
             var before = st.lastKind;
             st.lastKind = kind;
+            st.errorDismissed = false;
             st.pending = false;
             clearTimeout(st.pendingTimer);
             if (ctl.busy) say("Uploading");
@@ -389,7 +413,19 @@ var Snip = (function () {
         render();
         focusEl(st.sel ? selEl : root);
     }
-    function cancel() { ctl.cancel(); }
+    // Esc and the Discard / Stop upload buttons. Core decides what cancel() means: while
+    // uploading it stops the upload and keeps the overlay, otherwise it closes the overlay.
+    function cancel() {
+        var s = state();
+        if (s !== "uploading") say(s === "success" || s === "successCopyFailed" ? "Closed" : "Screenshot discarded");
+        ctl.cancel();
+    }
+    function adjustAfterError() {
+        st.errorDismissed = true;
+        render();
+        focusEl(selEl);
+        say("Adjust the selection, then press Enter to upload.");
+    }
 
     function open() {
         if (isOpen) closeSilently();
@@ -410,7 +446,7 @@ var Snip = (function () {
         ctl = createController(imgW, imgH);
         st = { sel: null, regionSel: null, mode: "region", drag: null, pending: false, help: false, magnifier: props.showMagnifier,
                hintMsg: "", pointer: null, lastKind: "", lastState: "", lastAnnounce: 0, guardUntil: Date.now() + props.inputGuardMs,
-               copyRetryFailed: false };
+               copyRetryFailed: false, errorDismissed: false, hintKey: "" };
         Fixture.draw($("snip-frame"), imgW, imgH, dpr);
         isOpen = true;
         root.hidden = false;
@@ -438,10 +474,10 @@ var Snip = (function () {
         var url = ctl.resultUrl;
         closeSilently();
         var text = {
-            cancel: ["Cancelled. Nothing was uploaded.", "The screenshot was discarded."],
+            cancel: ["Screenshot discarded. Nothing was uploaded.", "grab snip closed."],
             success: ["Link copied", url],
             dismissedAfterSuccess: ["Closed. The link was not copied automatically.", url],
-            dismissedAfterError: ["Closed after a failed upload.", "The screenshot was discarded."]
+            dismissedAfterError: ["Screenshot discarded after a failed upload.", "Nothing was uploaded."]
         }[reason];
         showClosed(text[0], text[1]);
     }
@@ -489,7 +525,7 @@ var Snip = (function () {
             }
             return;
         }
-        if (s === "uploading" || s === "success" || s === "successCopyFailed" || st.pending) return;
+        if (!canEdit()) return;
 
         var arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
         if (arrows[key]) {
@@ -608,8 +644,7 @@ var Snip = (function () {
         e.preventDefault();
         if (guarded() || st.help) return;
         if (st.drag) { abortDrag(); return; }
-        var s = state();
-        if (s === "uploading" || s === "success" || s === "successCopyFailed" || st.pending) return;
+        if (!canEdit()) return;
         if (st.sel) {
             st.sel = null; st.regionSel = null; st.mode = "region";
             render();
@@ -647,6 +682,7 @@ var Snip = (function () {
         click("snip-abort", cancel);
         click("snip-error-cancel", cancel);
         click("snip-retry", confirmNow);
+        click("snip-adjust", adjustAfterError);
         click("snip-close", cancel);
         click("snip-copy", retryCopy);
         click("snip-help-btn", function () { toggleHelp(true); });
