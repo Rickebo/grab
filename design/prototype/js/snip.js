@@ -63,7 +63,7 @@ var Snip = (function () {
                 set({ busy: false, statusKind: "idle", status: "Upload canceled.", progress: -1 });
             } else {
                 clearTimeout(closeTimer);
-                close(c.statusKind === "success" ? "dismissedAfterSuccess" : c.statusKind === "error" ? "dismissedAfterError" : "cancel");
+                close(c.statusKind === "success" ? (c.copied ? "success" : "dismissedAfterSuccess") : c.statusKind === "error" ? "dismissedAfterError" : "cancel");
             }
         };
         c.retryCopy = function () {
@@ -195,7 +195,14 @@ var Snip = (function () {
                 $("upload-label").textContent = "Uploading…";
             }
         }
-        if (s === "error") $("snip-error-status").textContent = ctl.status;
+        if (s === "error") {
+            $("snip-error-status").textContent = ctl.status;
+            $("snip-lock-note").textContent = st.mode === "display" ? "The whole display stays selected."
+                : "Selection kept. Choose Adjust selection to change it.";
+            var actions = $("snip-error-actions");
+            actions.classList.remove("is-stacked");
+            if (actions.scrollWidth > actions.clientWidth + 1) actions.classList.add("is-stacked");
+        }
         if (s === "success") $("snip-success-url").textContent = ctl.resultUrl;
         if (s === "successCopyFailed") {
             $("snip-result-url").value = ctl.resultUrl;
@@ -355,7 +362,12 @@ var Snip = (function () {
             else if (ctl.statusKind === "error") say("Upload failed. " + ctl.status);
             else if (ctl.statusKind === "success" && ctl.copied) say("Link copied. " + ctl.resultUrl);
             else if (ctl.statusKind === "success") say("Copy failed. Copy the link manually. " + ctl.resultUrl);
-            else if (before && before.indexOf("uploading") === 0) say(ctl.status || "Upload canceled.");
+            else if (before && before.indexOf("uploading") === 0) {
+                // Shown in the hint line for a few seconds as well as announced. Presentation
+                // only: the state is already back to selected or display.
+                st.hintKey = state() + "|" + st.mode;
+                flashHint(ctl.status || "Upload canceled.");
+            }
         }
         render();
     }
@@ -417,7 +429,7 @@ var Snip = (function () {
     // uploading it stops the upload and keeps the overlay, otherwise it closes the overlay.
     function cancel() {
         var s = state();
-        if (s !== "uploading") say(s === "success" || s === "successCopyFailed" ? "Closed" : "Screenshot discarded");
+        if (s !== "uploading") say(s === "successCopyFailed" ? "Closed. The link was uploaded." : s === "success" ? "Closed" : "Screenshot discarded");
         ctl.cancel();
     }
     function adjustAfterError() {
@@ -476,7 +488,7 @@ var Snip = (function () {
         var text = {
             cancel: ["Screenshot discarded. Nothing was uploaded.", "grab snip closed."],
             success: ["Link copied", url],
-            dismissedAfterSuccess: ["Closed. The link was not copied automatically.", url],
+            dismissedAfterSuccess: ["Closed. The link was uploaded but not copied.", url],
             dismissedAfterError: ["Screenshot discarded after a failed upload.", "Nothing was uploaded."]
         }[reason];
         showClosed(text[0], text[1]);
