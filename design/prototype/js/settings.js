@@ -31,7 +31,7 @@ var Settings = (function () {
         c.save = function () { // synchronous in core; busy is only for the connection test
             Proto.log("settings", "save", []);
             if (Proto.scenario.save === "error") {
-                set({ statusKind: "error", status: "Could not write /home/user/.config/grab/config.toml: permission denied." });
+                set({ statusKind: "error", status: "Could not save settings: permission denied." });
             } else {
                 Proto.setConfig(c);
                 set({ statusKind: "success", status: "Settings saved." });
