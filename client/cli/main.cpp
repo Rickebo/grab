@@ -11,6 +11,7 @@
 #include <QFileInfo>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -96,6 +97,10 @@ int uploadPaths(const QStringList &paths, bool desktopNotification)
                     loop.exec();
                 }
                 const auto url = grab::uploadUrl(reply.get(), &error);
+                const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                if (!error.isEmpty() && (status == 0 || status >= 500)) {
+                    error += QStringLiteral(" Check the server, then retry the upload.");
+                }
                 if (url.isValid() && !url.isEmpty()) {
                     const QString link = url.toString(QUrl::FullyEncoded);
                     urls.append(link);
