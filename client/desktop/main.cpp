@@ -3,7 +3,6 @@
 #include "controllers.h"
 #include "desktop_services.h"
 
-#include <QCursor>
 #include <QGuiApplication>
 #include <QPointer>
 #include <QQmlApplicationEngine>
@@ -81,10 +80,7 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    QPointer<QScreen> screen = QGuiApplication::screenAt(QCursor::pos());
-    if (!screen) {
-        screen = QGuiApplication::primaryScreen();
-    }
+    QPointer<QScreen> screen = grab::captureScreen();
     grab::CaptureRequest capture(screen);
     QObject::connect(&capture, &grab::CaptureRequest::captured, &app, [&](const QImage &frame) {
         auto *controller = new grab::SnipController(frame, config, &engine);

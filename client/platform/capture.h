@@ -10,6 +10,7 @@ class QScreen;
 
 namespace grab {
 
+QScreen *captureScreen();
 QImage frameForDisplay(const QImage &frame, const QRect &workspace, const QRect &display);
 
 class CaptureRequest : public QObject

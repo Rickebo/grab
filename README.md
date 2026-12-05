@@ -12,7 +12,8 @@ Leave retention at the server default to use the operator's policy.
 
 - Bind `grab snip` to a custom KDE keyboard shortcut, such as Print Screen.
   In the overlay, drag a region or choose **Display**, then press Enter to
-  upload. Escape cancels.
+  upload. Escape cancels. On KDE Wayland, grab uses KWin's active display
+  when the compositor reports it.
 - Run `grab upload <path>` from the terminal or choose **Upload and copy link**
   in Dolphin. A directory is archived before upload. The archive includes dotfiles and
   skips symbolic links. The terminal prints share

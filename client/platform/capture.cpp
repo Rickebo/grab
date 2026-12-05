@@ -1,5 +1,6 @@
 #include "capture.h"
 
+#include <QCursor>
 #include <QGuiApplication>
 #include <QImageReader>
 #include <QPixmap>
@@ -14,10 +15,33 @@
 #include <QDBusObjectPath>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QDBusReply>
 #include <QUuid>
 #endif
 
 namespace grab {
+
+QScreen *captureScreen()
+{
+#ifdef Q_OS_LINUX
+    const auto screens = QGuiApplication::screens();
+    if (screens.size() > 1 && QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
+        // Qt has no global cursor position when a Wayland client starts.
+        const auto request = QDBusMessage::createMethodCall(QStringLiteral("org.kde.KWin"),
+            QStringLiteral("/KWin"), QStringLiteral("org.kde.KWin"), QStringLiteral("activeOutputName"));
+        const QDBusReply<QString> active(QDBusConnection::sessionBus().call(request, QDBus::Block, 250));
+        if (active.isValid()) {
+            for (QScreen *screen : screens) {
+                if (screen->name() == active.value()) {
+                    return screen;
+                }
+            }
+        }
+    }
+#endif
+    QScreen *screen = QGuiApplication::screenAt(QCursor::pos());
+    return screen ? screen : QGuiApplication::primaryScreen();
+}
 
 QImage frameForDisplay(const QImage &frame, const QRect &workspace, const QRect &display)
 {
