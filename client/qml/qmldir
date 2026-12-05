@@ -1,0 +1,3 @@
+module Grab
+SettingsWindow 1.0 SettingsWindow.qml
+SnipWindow 1.0 SnipWindow.qml

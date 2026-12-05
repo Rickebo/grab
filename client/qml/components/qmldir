@@ -1,0 +1,14 @@
+singleton Theme 1.0 Theme.qml
+GBadge 1.0 GBadge.qml
+GBanner 1.0 GBanner.qml
+GButton 1.0 GButton.qml
+GCard 1.0 GCard.qml
+GChip 1.0 GChip.qml
+GFocusRing 1.0 GFocusRing.qml
+GIcon 1.0 GIcon.qml
+GProgress 1.0 GProgress.qml
+GRadio 1.0 GRadio.qml
+GSidebar 1.0 GSidebar.qml
+GSpinBox 1.0 GSpinBox.qml
+GText 1.0 GText.qml
+GTextField 1.0 GTextField.qml
