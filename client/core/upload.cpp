@@ -77,7 +77,12 @@ QJsonObject responseObject(QNetworkReply *reply, int expectedStatus, QString *er
     if (status != expectedStatus || reply->error() != QNetworkReply::NoError || !data.isObject()) {
         const QString message = data.object().value(QStringLiteral("error")).toString();
         if (!message.isEmpty()) {
+            const auto authorization = reply->request().rawHeader("Authorization");
+            const auto token = QString::fromUtf8(authorization.mid(7));
             *error = message;
+            if (!token.isEmpty()) {
+                error->replace(token, QStringLiteral("[redacted]"));
+            }
         } else if (status == 0) {
             *error = reply->errorString();
         } else {
