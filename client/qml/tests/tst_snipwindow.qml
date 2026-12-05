@@ -454,7 +454,7 @@ Item {
             drag(100, 100, 300, 300);
             compare(sel(), before);
             compare(fixture.confirmCount, 1);
-            compare(win.hintText, "Esc cancels the upload");
+            compare(win.hintText, "Esc stops the upload");
         }
 
         function test_escWhileBusyAbortsAndKeepsSelection() {   // SNIP-15, FLOW-05
@@ -490,7 +490,7 @@ Item {
             compare(win.uiState, "error");
             compare(child("errorStatus").text, text);        // verbatim
             verify(child("errorStatus").visible);
-            verify(child("handle-nw").visible);
+            verify(!child("handle-nw").visible);             // handles rest while the card is shown
             verify(child("retryButton").activeFocus);
             tryVerify(function () { return win.liveText.indexOf(text) >= 0; }, 10000);
             keyClick(Qt.Key_Return);
@@ -516,14 +516,99 @@ Item {
             var before = sel();
             keyClick(Qt.Key_Return);
             fixture.finishError("Server returned 500.");
-            child("selection").forceActiveFocus();
+            keyClick(Qt.Key_Right, Qt.ShiftModifier);        // inert while the card is shown
+            drag(lx(before[0] + 20), ly(before[1] + 20), lx(before[0] + 60), ly(before[1] + 60));
+            compare(sel(), before);
+            click(child("adjustButton"));
+            compare(win.uiState, "selected");
+            verify(child("handle-se").visible);
+            verify(child("selection").activeFocus);
             keyClick(Qt.Key_Right, Qt.ShiftModifier);
             compare(sel(), [before[0] + 10, before[1], before[2], before[3]]);
-            compare(win.uiState, "error");
-            child("retryButton").forceActiveFocus();
             keyClick(Qt.Key_Return);
             compare(fixture.confirmCount, 2);
             verify(SelectionMath.sameRect(SelectionMath.coreCropCover(fixture.lastConfirm, fixture.imageWidth, fixture.imageHeight), win.selPx));
+        }
+
+        function test_tabStaysInTheErrorCard() {             // R1-06
+            open();
+            keyClick(Qt.Key_Right);
+            keyClick(Qt.Key_Return);
+            fixture.finishError("Server returned 500.");
+            var order = ["retryButton", "adjustButton", "errorCancelButton", "retryButton", "adjustButton"];
+            compare(win.activeFocusItem.objectName, order[0]);
+            for (var i = 1; i < order.length; i++) {
+                keyClick(Qt.Key_Tab);
+                compare(win.activeFocusItem.objectName, order[i]);
+            }
+            keyClick(Qt.Key_Backtab);
+            compare(win.activeFocusItem.objectName, "retryButton");
+        }
+
+        function test_labelsAndDiscardAnnouncement() {       // R1-08
+            open();
+            keyClick(Qt.Key_Right);
+            compare(child("cancelButton").text, "Discard");
+            keyClick(Qt.Key_Return);
+            compare(child("abortButton").text, "Stop upload");
+            fixture.finishError("Server returned 500.");
+            compare(child("errorCancelButton").text, "Discard");
+            tryVerify(function () { return win.liveText.indexOf("Upload failed") === 0; }, 10000);
+            keyClick(Qt.Key_Escape);
+            compare(win.liveText, "Screenshot discarded");
+            compare(fixture.closeRequests, 1);
+        }
+
+        function test_hintFollowsStateAndMode() {            // R1-04
+            open();
+            keyClick(Qt.Key_Return);
+            compare(win.hintText, "Select an area first");
+            keyClick(Qt.Key_Right);                          // state changes: the old message goes
+            compare(win.hintText, "Enter uploads · Arrows move · Tab reaches the handles · Esc discards");
+            keyClick(Qt.Key_W);
+            compare(win.hintText, win.windowReason);
+            keyClick(Qt.Key_D);
+            compare(win.hintText, "Enter uploads the whole display · R region · Esc discards");
+        }
+
+        function test_toolbarFitsNarrowWindows_data() {      // R1-03
+            return [{ tag: "wide", width: 1000 }, { tag: "medium", width: 520 }, { tag: "narrow", width: 300 },
+                    { tag: "tiny", width: 150 }];
+        }
+
+        function test_toolbarFitsNarrowWindows(data) {
+            open({ width: data.width, height: 600 });
+            keyClick(Qt.Key_Right);
+            var toolbar = child("toolbar"), dock = child("dock");
+            // The level depends on the font, so it is derived from the measured widths:
+            // everything shown when it fits, then labels without key caps, then icons only.
+            tryVerify(function () {
+                return toolbar.fullWidth > 0 && toolbar.level === (toolbar.fullWidth <= toolbar.avail ? 0
+                    : (toolbar.labelWidth === 0 || toolbar.labelWidth <= toolbar.avail ? 1 : 2));
+            }, 10000);
+            if (data.tag === "tiny")
+                compare(toolbar.level, 2);
+            // Wait until the collapse level has settled for this width.
+            tryVerify(function () { return !isPolishScheduled(win) && dock.x >= 0 && dock.x + dock.width <= overlay.width + 0.5; }, 10000);
+            verify(dock.y >= 0 && dock.y + dock.height <= overlay.height + 0.5);
+            var names = ["modeRegion", "modeDisplay", "modeWindow", "uploadButton", "cancelButton", "helpButton"];
+            var rects = [];
+            for (var i = 0; i < names.length; i++) {
+                var b = child(names[i]);
+                verify(b.visible);
+                verify(b.Accessible.name !== "");            // names survive icon-only mode
+                var p = b.mapToItem(overlay, 0, 0);
+                verify(p.x >= -0.5 && p.x + b.width <= overlay.width + 0.5, names[i] + " leaves the window");
+                rects.push({ x: p.x, y: p.y, w: b.width, h: b.height });
+            }
+            for (var a = 0; a < rects.length; a++)
+                for (var c = a + 1; c < rects.length; c++)
+                    verify(rects[a].x + rects[a].w <= rects[c].x + 0.5 || rects[c].x + rects[c].w <= rects[a].x + 0.5
+                           || rects[a].y + rects[a].h <= rects[c].y + 0.5 || rects[c].y + rects[c].h <= rects[a].y + 0.5,
+                           names[a] + " overlaps " + names[c]);
+            // It never covers the bottom handles (24 px hit areas centred on the edge).
+            var bottom = win.selLogical.y + win.selLogical.h;
+            verify(dock.y >= bottom + 12 || dock.y + dock.height <= bottom - 12);
         }
 
         function test_cancelAfterErrorDismisses() {
