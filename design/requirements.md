@@ -515,7 +515,7 @@ external CDNs or proprietary assets.
 - **DPI-05** [Q] For 1 000 random drags ending outside the window, `0 ≤ x0 < x1 ≤ imageWidth` and `0 ≤ y0 < y1 ≤ imageHeight`.
 - **DPI-06** [Q] The readout always shows physical px; `confirmFull` readout equals `imageWidth × imageHeight`.
 - **DPI-07** [M] At dpr 1.25 the frame renders 1:1 (pixel compare with scrim disabled: 0 differing pixels) and an uploaded selection has exactly the readout dimensions.
-- **DPI-08** [M] On a 100% + 150% two-monitor setup, a snip on each monitor (one at a time) uploads images whose size equals the readout and a Display snip equals that monitor's native resolution.
+- **DPI-08** [M] On a 100% + 150% two-monitor setup, a snip on each monitor (one at a time) uploads images whose size equals the readout, and a Display snip uploads exactly the captured per-display frame (`imageWidth` x `imageHeight`). This is NOT guaranteed to be the panel's native resolution: the portal may deliver a composite or resampled frame at its own scale on mixed-DPI setups, and grab preserves the frame's pixels as delivered. The overlay opens on the active output (KWin `activeOutputName` when available, since a new Wayland client sees the cursor at (0,0)).
 
 ### SET
 - **SET-01** [P][Q] With empty `serverUrl` and `token` on open: Upload page, focus in Server URL, setup banner, Test and Save disabled.
