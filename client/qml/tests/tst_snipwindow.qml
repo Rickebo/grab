@@ -545,6 +545,79 @@ Item {
             compare(win.activeFocusItem.objectName, "retryButton");
         }
 
+        function test_errorCardReadingOrderEqualsTabOrder_data() {   // R2-01
+            return [{ tag: "wide", width: 1000 }, { tag: "narrow", width: 420 }];
+        }
+
+        function test_errorCardReadingOrderEqualsTabOrder(data) {
+            open({ width: data.width, height: 700 });
+            keyClick(Qt.Key_Right);
+            keyClick(Qt.Key_Return);
+            fixture.finishError("Server returned 500.");
+            var names = ["retryButton", "adjustButton", "errorCancelButton"];
+            tryVerify(function () { return !isPolishScheduled(win) && child("retryButton").width > 0; }, 10000);
+            verify(child("retryButton").activeFocus);        // the primary action starts focused
+            var points = [];
+            for (var i = 0; i < names.length; i++) {
+                compare(win.activeFocusItem.objectName, names[i]);
+                var b = child(names[i]);
+                var p = b.mapToItem(overlay, 0, 0);
+                verify(p.x >= -0.5 && p.x + b.width <= overlay.width + 0.5, names[i] + " leaves the window");
+                points.push({ x: p.x, y: p.y, h: b.height });
+                keyClick(Qt.Key_Tab);
+            }
+            // Reading order: each button is to the right of the previous one on the same row,
+            // or on a later row. Either all three share a row or each has its own.
+            var sameRow = 0;
+            for (var k = 1; k < points.length; k++) {
+                if (Math.abs(points[k].y - points[k - 1].y) < 1) {
+                    verify(points[k].x > points[k - 1].x, names[k] + " is not after " + names[k - 1]);
+                    sameRow++;
+                } else {
+                    verify(points[k].y >= points[k - 1].y + points[k - 1].h - 0.5, names[k] + " is not below " + names[k - 1]);
+                }
+            }
+            verify(sameRow === 0 || sameRow === 2, "one button is left alone on a row");
+        }
+
+        function test_lockedSelectionHasAVisibleNote() {     // R2-03
+            open();
+            keyClick(Qt.Key_Right);
+            keyClick(Qt.Key_Return);
+            fixture.finishError("Server returned 500.");
+            var note = child("errorLockNote");
+            verify(note.visible);
+            compare(note.text, "Selection kept. Choose Adjust selection to change it.");
+            verify(!child("handle-se").visible);
+            click(child("adjustButton"));
+            verify(!note.visible);
+        }
+
+        function test_canceledUploadShowsAHint() {           // R2-02
+            open();
+            keyClick(Qt.Key_Right);
+            keyClick(Qt.Key_Return);
+            keyClick(Qt.Key_Escape);
+            compare(win.uiState, "selected");                // the state machine is unchanged
+            tryCompare(win, "hintText", "Upload canceled.", 10000);
+            verify(child("hint").visible);
+            compare(child("hintLabel").text, "Upload canceled.");
+            compare(win.liveText, "Upload canceled.");
+            win.hintMessage = "";                            // what the timer does after a few seconds
+            compare(win.hintText, "Enter uploads · Arrows move · Tab reaches the handles · Esc discards");
+        }
+
+        function test_closingAfterCopyFailureSaysTheLinkWasUploaded() {   // R2-04
+            open();
+            keyClick(Qt.Key_Right);
+            keyClick(Qt.Key_Return);
+            fixture.finishSuccess(false);
+            tryVerify(function () { return win.liveText.indexOf("Copy failed") === 0; }, 10000);
+            keyClick(Qt.Key_Escape);
+            compare(win.liveText, "Closed. The link was uploaded.");
+            compare(fixture.closeRequests, 1);
+        }
+
         function test_labelsAndDiscardAnnouncement() {       // R1-08
             open();
             keyClick(Qt.Key_Right);

@@ -145,10 +145,11 @@
             <div class="panel-head"><svg class="icon icon-danger"><use href="#i-error"/></svg><span class="panel-title">Upload failed</span></div>
             <p class="status-text" id="snip-error-status" data-testid="snip-error-status"></p>
             <p class="muted t-caption" data-testid="snip-error-help">If the server address or token changed, run <code>grab settings</code> and fix it there. Otherwise choose Retry; your selection is kept.</p>
-            <div class="panel-actions panel-actions-wrap">
-              <button type="button" class="btn btn-ghost" id="snip-error-cancel" data-testid="snip-error-cancel" tabindex="-1">Discard<kbd>Esc</kbd></button>
-              <button type="button" class="btn" id="snip-adjust" data-testid="snip-adjust" tabindex="-1" aria-describedby="snip-adjust-d"><svg class="icon"><use href="#i-region"/></svg>Adjust selection</button>
+            <p class="muted t-caption" id="snip-lock-note" data-testid="snip-lock-note">Selection kept. Choose Adjust selection to change it.</p>
+            <div class="panel-actions panel-actions-start" id="snip-error-actions" data-testid="snip-error-actions">
               <button type="button" class="btn btn-primary" id="snip-retry" data-testid="snip-retry" tabindex="-1"><svg class="icon"><use href="#i-retry"/></svg>Retry<kbd>Enter</kbd></button>
+              <button type="button" class="btn" id="snip-adjust" data-testid="snip-adjust" tabindex="-1" aria-describedby="snip-adjust-d"><svg class="icon"><use href="#i-region"/></svg>Adjust selection</button>
+              <button type="button" class="btn btn-ghost" id="snip-error-cancel" data-testid="snip-error-cancel" tabindex="-1">Discard<kbd>Esc</kbd></button>
               <span id="snip-adjust-d" class="sr-only">Puts this message aside so that you can change the selection, then upload again.</span>
             </div>
           </div>

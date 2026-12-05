@@ -167,7 +167,8 @@ Window {
         } else if (ctlKind === "success") {
             say(qsTr("Copy failed. Copy the link manually. %1").arg(resultUrl));
         } else if (wasUploading) {
-            say(ctlStatus !== "" ? ctlStatus : qsTr("Upload canceled."));
+            // Shown in the hint line for a few seconds as well as announced.
+            flashHint(ctlStatus !== "" ? ctlStatus : qsTr("Upload canceled."));
         }
         wasUploading = uploading;
     }
@@ -267,7 +268,8 @@ Window {
         if (guarded())
             return;
         if (uiState !== "uploading")
-            say(uiState === "success" || uiState === "successCopyFailed" ? qsTr("Closed") : qsTr("Screenshot discarded"));
+            say(uiState === "successCopyFailed" ? qsTr("Closed. The link was uploaded.")
+                : (uiState === "success" ? qsTr("Closed") : qsTr("Screenshot discarded")));
         controller.cancel();
     }
 
@@ -1159,11 +1161,25 @@ Window {
                             text: qsTr("If the server address or token changed, run \"grab settings\" and fix it there. Otherwise choose Retry; your selection is kept.")
                         }
 
-                        // Wraps to a second row when the three buttons do not fit.
-                        Flow {
+                        GText {
+                            objectName: "errorLockNote"
                             visible: root.uiState === "error"
                             Layout.fillWidth: true
-                            layoutDirection: Qt.RightToLeft
+                            kind: "caption"
+                            color: Theme.snipTextMuted
+                            text: root.mode === "display" ? qsTr("The whole display stays selected.")
+                                                          : qsTr("Selection kept. Choose Adjust selection to change it.")
+                        }
+
+                        // Reading order equals Tab order: Retry, Adjust selection, Discard. When the
+                        // row does not fit, the buttons stack instead of leaving one alone on a row.
+                        Flow {
+                            id: errorActions
+                            objectName: "errorActions"
+                            visible: root.uiState === "error"
+                            Layout.fillWidth: true
+                            readonly property real natural: retryButton.width + adjustButton.width + errorCancelButton.width + 2 * spacing
+                            flow: natural <= width ? Flow.LeftToRight : Flow.TopToBottom
                             spacing: Theme.s2
 
                             GButton {
