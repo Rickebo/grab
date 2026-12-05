@@ -221,7 +221,7 @@
     </div>
 
     <div class="window-body">
-      <div class="sidebar" role="tablist" aria-orientation="vertical" aria-label="Settings pages" data-testid="settings-sidebar">
+      <div class="sidebar" role="tablist" tabindex="-1" aria-orientation="vertical" aria-label="Settings pages" data-testid="settings-sidebar">
         <button type="button" role="tab" class="side-item" id="tab-upload" data-page="upload" data-testid="tab-upload" aria-selected="true" aria-controls="page-upload"><svg class="icon"><use href="#i-upload"/></svg><span>Upload</span><span class="dirty-dot" hidden><span class="sr-only">, unsaved changes</span></span></button>
         <button type="button" role="tab" class="side-item" id="tab-files" data-page="files" data-testid="tab-files" aria-selected="false" aria-controls="page-files" tabindex="-1"><svg class="icon"><use href="#i-archive"/></svg><span>Files &amp; archives</span><span class="dirty-dot" hidden><span class="sr-only">, unsaved changes</span></span></button>
         <button type="button" role="tab" class="side-item" id="tab-capture" data-page="capture" data-testid="tab-capture" aria-selected="false" aria-controls="page-capture" tabindex="-1"><svg class="icon"><use href="#i-region"/></svg><span>Capture</span><span class="dirty-dot" hidden></span></button>
@@ -229,6 +229,13 @@
       </div>
 
       <div class="pages" id="settings-pages" data-testid="settings-pages">
+
+        <div id="result-card" class="card result-card" data-testid="result-card" hidden>
+          <div class="panel-head"><svg class="icon" id="result-icon"><use href="#i-check"/></svg><span class="panel-title" id="result-title" data-testid="result-title"></span><span class="badge" id="result-stale" data-testid="result-stale" hidden>Settings changed since last test</span><span class="grow"></span><button type="button" class="btn btn-ghost btn-icon btn-small" id="result-dismiss" data-testid="result-dismiss" aria-label="Dismiss this message" title="Dismiss"><svg class="icon"><use href="#i-close"/></svg></button></div>
+          <p class="status-text" id="result-status" data-testid="result-status"></p>
+          <dl class="info-rows" id="result-rows" data-testid="result-rows"></dl>
+          <p class="muted t-caption" id="result-help" data-testid="result-help" hidden>Check that the address is right and the server is running, that the token is current, and for HTTPS with your own certificate authority, that its CA certificate is installed in your system's trust store (grab has no option to skip certificate checks).</p>
+        </div>
 
         <!-- Upload page -->
         <div id="page-upload" class="page" role="tabpanel" aria-labelledby="tab-upload" data-testid="page-upload">
@@ -396,13 +403,6 @@
           </ul>
         </div>
       </div>
-    </div>
-
-    <div id="result-card" class="card result-card" data-testid="result-card" hidden>
-      <div class="panel-head"><svg class="icon" id="result-icon"><use href="#i-check"/></svg><span class="panel-title" id="result-title" data-testid="result-title"></span><span class="badge" id="result-stale" data-testid="result-stale" hidden>Settings changed since last test</span><span class="grow"></span><button type="button" class="btn btn-ghost btn-icon btn-small" id="result-dismiss" data-testid="result-dismiss" aria-label="Dismiss this message" title="Dismiss"><svg class="icon"><use href="#i-close"/></svg></button></div>
-      <p class="status-text" id="result-status" data-testid="result-status"></p>
-      <dl class="info-rows" id="result-rows" data-testid="result-rows"></dl>
-      <p class="muted t-caption" id="result-help" data-testid="result-help" hidden>Check that the address is right and the server is running, that the token is current, and for HTTPS with your own certificate authority, that its CA certificate is installed in your system's trust store (grab has no option to skip certificate checks).</p>
     </div>
 
     <div class="window-footer" data-testid="settings-footer">

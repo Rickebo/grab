@@ -18,6 +18,7 @@ var Settings = (function () {
         c.testConnection = function () {
             Proto.log("settings", "testConnection", []);
             var scn = Proto.scenario.test;
+            if (scn === "tls" && c.serverUrl.startsWith("http://")) scn = "ok";
             set({ busy: true, statusKind: "testing", status: "Testing connection…", serverInfo: {} }); // cleared when a test starts
             timer = setTimeout(function () {
                 var errors = { auth: "The server rejected the upload token. Check it in grab settings.",
@@ -144,7 +145,7 @@ var Settings = (function () {
         });
         $("retention-unit").textContent = maxKnown
             ? "days · this server allows up to " + max
-            : "days · run Test connection to see this server's limit (often 90)";
+            : "Days. Your server may reject values above its limit. Run Test connection to see it.";
         $("retention-sentence").textContent = F.retentionSentence(d.retentionDays, info);
         $("retention-note").hidden = !st.retentionNote;
         $("retention-note").textContent = st.retentionNote;
@@ -229,6 +230,9 @@ var Settings = (function () {
 
         // Shortcut page
         var kde = Proto.scenario.platform === "kde";
+        $("archive-scope").textContent = kde
+            ? "Single files upload as they are. Applies to folders uploaded from the CLI or Dolphin."
+            : "Single files upload as they are. Applies to folders uploaded from the CLI.";
         $("shortcut-command").value = ctl.shortcutCommand;
         $("shortcut-intro").textContent = kde
             ? "grab does not run in the background, so the key is set in KDE's System Settings. It runs the command below."
@@ -263,14 +267,16 @@ var Settings = (function () {
             Proto.announce(ok ? "Connected to " + st.card.host + ". " + ctl.status : "Connection test failed. " + ctl.status);
             st.announcedFooter = ok ? "Connection works" : "Connection test failed";
             flash(ok ? "Connection works" : "Connection test failed", ok ? "is-ok" : "is-error", 4000);
+            $("result-card").scrollIntoView({ block: "nearest" });
         }
         render();
     }
     function applyRetentionBound() {
         var r = F.clampRetention(st.draft.retentionDays, activeInfo());
+        var enteredClamp = r.clamped && r.note !== st.retentionNote;
         st.draft.retentionDays = r.value;
         st.retentionNote = r.clamped ? r.note : "";
-        if (r.clamped) Proto.announce(r.note);
+        if (enteredClamp) Proto.announce(r.note);
     }
 
     // ------------------------------------------------------------------ actions
@@ -309,15 +315,16 @@ var Settings = (function () {
             Proto.announce("Couldn't save settings. " + ctl.status);
             st.announcedFooter = "Couldn't save settings";
             flash("Couldn't save settings", "is-error", 4000);
+            $("result-card").scrollIntoView({ block: "nearest" });
             return false;
         }
         st.baseline = d;
         st.draft = { serverUrl: d.serverUrl, token: d.token, archiveFormat: d.archiveFormat, retentionDays: d.retentionDays };
-        if (st.card && st.card.type === "saveFailed") st.card = null;
         var verified = !!(st.tested && st.tested.ok && testedMatchesDraft());
+        if (!verified || (st.card && st.card.type === "saveFailed")) st.card = null;
         st.savedNote = verified ? "verified" : "unverified";
         if (wasFirstRun) st.showNextShortcut = true;
-        flash(verified ? "Saved" : "Saved, not verified", "is-ok");
+        flash(verified ? "Saved · Connection works" : "Saved, not verified", "is-ok");
         return true;
     }
     function revert() {
@@ -331,9 +338,10 @@ var Settings = (function () {
     }
     function setRetention(value) {
         var r = F.clampRetention(value, activeInfo());
+        var enteredClamp = r.clamped && r.note !== st.retentionNote;
         st.draft.retentionDays = r.value;
         st.retentionNote = r.note;
-        if (r.clamped) Proto.announce(r.note);
+        if (enteredClamp) Proto.announce(r.note);
         render();
     }
     function switchPage(page, focusTab) {
@@ -491,10 +499,11 @@ var Settings = (function () {
 
         // Other providers: listed and honest, never a fake form. Each row is focusable and
         // says why it is unavailable.
-        document.querySelectorAll("#more-providers .pref").forEach(function (p) {
+        $("settings-window").querySelectorAll(".pref[aria-disabled=true]").forEach(function (p) {
             function explain() {
-                $("provider-note").textContent = p.dataset.planned;
-                Proto.announce(p.dataset.planned);
+                var reason = p.dataset.planned || p.getAttribute("aria-label");
+                if (p.dataset.planned) $("provider-note").textContent = reason;
+                Proto.announce(reason);
             }
             p.addEventListener("click", explain);
             p.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); explain(); } });
@@ -503,6 +512,7 @@ var Settings = (function () {
             var open = $("more-providers").hidden;
             $("more-providers").hidden = !open;
             $("more-toggle").setAttribute("aria-expanded", String(open));
+            if (open) $("more-providers").scrollIntoView({ block: "start" });
         });
         $("result-dismiss").addEventListener("click", function () { st.card = null; render(); $("tab-" + st.page).focus(); });
 
@@ -546,6 +556,10 @@ var Settings = (function () {
                 return;
             }
             if (e.key === "Escape" || (ctrl && (e.key === "w" || e.key === "W"))) { e.preventDefault(); requestClose(); return; }
+            if (e.altKey && !ctrl) {
+                var target = { s: "server-url", a: "token", r: "retention" }[e.key.toLowerCase()];
+                if (target) { e.preventDefault(); switchPage("upload", false); $(target).focus(); return; }
+            }
             if (ctrl && (e.key === "s" || e.key === "S")) { e.preventDefault(); save(); return; }
             if ((ctrl && e.key === "Enter") || e.key === "F5") { e.preventDefault(); test(); return; }
             if (ctrl && e.key >= "1" && e.key <= "4") { e.preventDefault(); switchPage(PAGES[Number(e.key) - 1], true); return; }

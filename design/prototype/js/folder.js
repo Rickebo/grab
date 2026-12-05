@@ -104,6 +104,7 @@ var Folder = (function () {
                         networkError: "Could not reach grab.home.lan:8443: connection refused.",
                         authError: "The server rejected the upload token. Check it in grab settings." }[scn];
             if (err) {
+                if (scn !== "authError") err += " Check the server, then retry the upload.";
                 out("stderr", "error: " + err);
                 if (fromTerminal) line("cmd", "$ echo $?   → 1");
                 result("Upload failed", err, "", "error");

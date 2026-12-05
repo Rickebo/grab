@@ -649,12 +649,16 @@ Item {
         function test_toolbarFitsNarrowWindows_data() {      // R1-03
             return [{ tag: "wide", width: 1000 }, { tag: "medium", width: 520 }, { tag: "narrow", width: 300 },
                     { tag: "tiny", width: 150 }, { tag: "large text", width: 520, textScale: 2.0 },
-                    { tag: "large text narrow", width: 300, textScale: 2.0 }];
+                    { tag: "large text narrow", width: 300, textScale: 2.0 },
+                    { tag: "large text 480x400", width: 480, height: 400, textScale: 2.0 },
+                    { tag: "large text 360x640", width: 360, height: 640, textScale: 2.0 },
+                    { tag: "large text 800x600", width: 800, height: 600, textScale: 2.0 },
+                    { tag: "short display", width: 640, height: 360 }];
         }
 
         function test_toolbarFitsNarrowWindows(data) {
             Theme.textScale = data.textScale || 1.0;
-            open({ width: data.width, height: 600 });
+            open({ width: data.width, height: data.height || 600 });
             keyClick(Qt.Key_Right);
             var toolbar = child("toolbar"), dock = child("dock");
             // The level depends on the font, so it is derived from the measured widths:
@@ -683,9 +687,38 @@ Item {
                     verify(rects[a].x + rects[a].w <= rects[c].x + 0.5 || rects[c].x + rects[c].w <= rects[a].x + 0.5
                            || rects[a].y + rects[a].h <= rects[c].y + 0.5 || rects[c].y + rects[c].h <= rects[a].y + 0.5,
                            names[a] + " overlaps " + names[c]);
-            // It never covers the bottom handles (24 px hit areas centred on the edge).
-            var bottom = win.selLogical.y + win.selLogical.h;
-            verify(dock.y >= bottom + 12 || dock.y + dock.height <= bottom - 12);
+            function overlayRect(item) {
+                var p = item.mapToItem(overlay, 0, 0);
+                return SelectionMath.makeRect(p.x, p.y, item.width, item.height);
+            }
+            function verifyClear() {
+                var dockRect = overlayRect(dock);
+                var readout = child("readout");
+                if (readout.visible)
+                    verify(!SelectionMath.overlaps(dockRect, overlayRect(readout)), "Dock covers the readout");
+                var hint = child("hint");
+                if (hint.visible)
+                    verify(!SelectionMath.overlaps(dockRect, overlayRect(hint)), "Dock covers the hint");
+                if (win.handlesVisible) {
+                    for (var k = 0; k < SelectionMath.HANDLES.length; k++) {
+                        var handle = SelectionMath.HANDLES[k];
+                        verify(!SelectionMath.overlaps(dockRect, overlayRect(child("handle-" + handle))), "Dock covers the " + handle + " handle");
+                    }
+                }
+            }
+            verifyClear();
+            if (data.height !== undefined) {
+                var w = fixture.imageWidth, h = fixture.imageHeight;
+                var rw = Math.floor(w * 0.6), rh = Math.floor(h * 0.6);
+                for (var y of [0, Math.floor((h - rh) / 2), h - rh]) {
+                    for (var x of [0, Math.floor((w - rw) / 2), w - rw]) {
+                        win.selPx = SelectionMath.makeRect(x, y, rw, rh);
+                        verifyClear();
+                    }
+                }
+                keyClick(Qt.Key_D);
+                verifyClear();
+            }
         }
 
         function test_cancelAfterErrorDismisses() {

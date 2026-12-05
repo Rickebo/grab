@@ -43,8 +43,8 @@ Button {
         return control.hovered && !dimmed ? Theme.surfaceAlt : Theme.surface;
     }
 
-    implicitHeight: Theme.controlHeight
-    implicitWidth: Math.max(Theme.controlHeight, implicitContentWidth + leftPadding + rightPadding)
+    implicitHeight: iconOnly ? 36 : Theme.controlHeight
+    implicitWidth: Math.max(implicitHeight, implicitContentWidth + leftPadding + rightPadding)
     leftPadding: labelShown ? Theme.s3 : 0
     rightPadding: labelShown ? Theme.s3 : 0
     topPadding: 0
@@ -108,6 +108,7 @@ Button {
                 anchors.verticalCenter: parent.verticalCenter
                 name: control.iconName
                 color: control.fg
+                size: control.iconOnly ? 18 : Theme.iconSize
             }
 
             Text {

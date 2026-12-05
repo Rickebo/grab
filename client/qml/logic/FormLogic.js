@@ -141,7 +141,10 @@ function retentionSentence(days, serverInfo) {
         return d > 0 ? qsTr("New uploads follow the server default (%1).").replace("%1", daysText(d))
                      : qsTr("New uploads follow the server default.");
     }
-    return qsTr("New uploads expire after %1 (server-enforced).").replace("%1", daysText(days));
+    var pattern = retentionMaxKnown(serverInfo)
+        ? qsTr("New uploads expire after %1 (server-enforced).")
+        : qsTr("Request expiry after %1 for new uploads.");
+    return pattern.replace("%1", daysText(days));
 }
 
 // Parses spin box text. "" or "Server default" is 0. Returns -1 when it is not a number.

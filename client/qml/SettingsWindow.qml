@@ -259,13 +259,13 @@ ApplicationWindow {
         baseArchive = draftArchive;
         baseRetention = draftRetention;
         draftUrl = baseUrl;
-        if (cardType === "saveFailed")
-            cardType = "";
         var verified = testedOk && testedMatchesDraft;
+        if (!verified || cardType === "saveFailed")
+            cardType = "";
         savedNote = verified ? "verified" : "unverified";
         if (wasFirstRun)
             showNextShortcut = true;
-        flash(verified ? qsTr("Saved") : qsTr("Saved, not verified"), "ok", 3000);
+        flash(verified ? qsTr("Saved · Connection works") : qsTr("Saved, not verified"), "ok", 3000);
         return true;
     }
 
@@ -278,9 +278,10 @@ ApplicationWindow {
 
     function setRetention(value: int, announce: bool) {
         var r = FormLogic.clampRetention(value, activeInfo);
+        var enteredClamp = r.clamped && r.note !== retentionNote;
         draftRetention = r.value;
         retentionNote = r.note;
-        if (r.clamped && announce)
+        if (enteredClamp && announce)
             say(r.note);
     }
 
@@ -567,6 +568,13 @@ ApplicationWindow {
                                       : qsTr("%1. Unavailable. %2").arg(title).arg(reason)
         Accessible.focusable: true
 
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+                root.say(planned.reason);
+                event.accepted = true;
+            }
+        }
+
         background: Rectangle {
             radius: Theme.radiusControl
             color: Theme.surface
@@ -653,6 +661,7 @@ ApplicationWindow {
 
                 // ================= Upload =================
                 SettingsPage {
+                    id: uploadPage
                     objectName: "pageUpload"
                     heading: root.pageTitles[0]
 
@@ -870,10 +879,11 @@ ApplicationWindow {
                         function move(from: int, delta: int) {
                             var n = chipRepeater.count;
                             for (var k = 1; k <= n; k++) {
-                                var chip = chipRepeater.itemAt((from + delta * k + n * k) % n);
+                                var index = (from + delta * k + n * k) % n;
+                                var chip = chipRepeater.itemAt(index);
                                 if (chip.enabled) {
                                     chip.forceActiveFocus(Qt.TabFocusReason);
-                                    root.setRetention(chip.days, true);
+                                    root.setRetention(FormLogic.RETENTION_PRESETS[index], true);
                                     return;
                                 }
                             }
@@ -949,7 +959,7 @@ ApplicationWindow {
                         muted: true
                         text: root.maxKnown
                               ? qsTr("Days; 0 means the server default. This server allows up to %1.").arg(root.retentionMax)
-                              : qsTr("Days; 0 means the server default. Run Test connection to see this server's limit (often 90).")
+                              : qsTr("Days; 0 means the server default. Your server may reject values above its limit. Run Test connection to see it.")
                     }
 
                     GText {
@@ -1066,10 +1076,19 @@ ApplicationWindow {
                         text: qsTr("More providers: S3, FTP, FTPS, SFTP (coming later)")
                         description: root.moreProviders ? qsTr("Expanded. Activate to hide the list and the comparison.")
                                                         : qsTr("Collapsed. Activate to show the list and the comparison.")
-                        onActivated: root.moreProviders = !root.moreProviders
+                        onActivated: {
+                            root.moreProviders = !root.moreProviders;
+                            if (root.moreProviders) {
+                                Qt.callLater(() => {
+                                    const top = providers.mapToItem(uploadPage.contentItem, 0, 0).y;
+                                    uploadPage.contentY = Math.max(0, Math.min(top, uploadPage.contentHeight - uploadPage.height));
+                                });
+                            }
+                        }
                     }
 
                     ColumnLayout {
+                        id: providers
                         objectName: "moreProviders"
                         visible: root.moreProviders
                         Layout.fillWidth: true
@@ -1255,7 +1274,9 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         kind: "caption"
                         muted: true
-                        text: qsTr("Single files upload as they are. Applies to folders uploaded from the CLI or Dolphin, from the next upload on.")
+                        text: root.platformOs === "linux"
+                              ? qsTr("Single files upload as they are. Applies to folders uploaded from the CLI or Dolphin.")
+                              : qsTr("Single files upload as they are. Applies to folders uploaded from the CLI.")
                     }
                 }
 
@@ -1421,7 +1442,7 @@ ApplicationWindow {
             objectName: "resultCard"
             visible: root.cardType !== ""
             Layout.fillWidth: true
-            implicitHeight: resultColumn.implicitHeight + 2 * Theme.s3
+            implicitHeight: Math.min(resultColumn.implicitHeight + 2 * Theme.s3, root.height * 0.32)
             color: Theme.surface
 
             Accessible.role: root.cardType === "testOk" ? Accessible.StaticText : Accessible.AlertMessage
@@ -1433,79 +1454,86 @@ ApplicationWindow {
                 color: root.cardType === "testOk" ? Theme.success : Theme.danger
             }
 
-            ColumnLayout {
-                id: resultColumn
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.margins: Theme.s3
-                anchors.leftMargin: Theme.s4
-                anchors.rightMargin: Theme.s4
-                spacing: Theme.s1
+            Flickable {
+                id: resultScroll
+                anchors.fill: parent
+                contentWidth: width
+                contentHeight: resultColumn.implicitHeight + 2 * Theme.s3
+                boundsBehavior: Flickable.StopAtBounds
+                clip: true
+                ScrollBar.vertical: ScrollBar {}
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Theme.s2
+                ColumnLayout {
+                    id: resultColumn
+                    x: Theme.s4
+                    y: Theme.s3
+                    width: resultScroll.width - 2 * Theme.s4
+                    spacing: Theme.s1
 
-                    GIcon {
-                        name: root.cardType === "testOk" ? "check" : "error"
-                        color: root.cardType === "testOk" ? Theme.success : Theme.danger
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.s2
+
+                        GIcon {
+                            name: root.cardType === "testOk" ? "check" : "error"
+                            color: root.cardType === "testOk" ? Theme.success : Theme.danger
+                        }
+
+                        GText {
+                            id: resultTitle
+                            objectName: "resultTitle"
+                            Layout.fillWidth: true
+                            kind: "strong"
+                            text: root.cardType === "testOk" ? qsTr("Connected to %1").arg(root.cardHost)
+                                : (root.cardType === "testFailed" ? qsTr("Connection test failed") : qsTr("Couldn't save settings"))
+                        }
+
+                        GBadge {
+                            objectName: "resultStale"
+                            visible: root.cardStale
+                            text: qsTr("Settings changed since last test")
+                        }
+
+                        GButton {
+                            objectName: "resultDismiss"
+                            variant: "ghost"
+                            iconName: "close"
+                            tip: qsTr("Dismiss this message")
+                            onActivated: root.cardType = ""
+                        }
                     }
 
                     GText {
-                        id: resultTitle
-                        objectName: "resultTitle"
+                        objectName: "resultStatus"
                         Layout.fillWidth: true
-                        kind: "strong"
-                        text: root.cardType === "testOk" ? qsTr("Connected to %1").arg(root.cardHost)
-                            : (root.cardType === "testFailed" ? qsTr("Connection test failed") : qsTr("Couldn't save settings"))
+                        visible: text !== ""
+                        text: root.cardStatus
+                        wrapMode: Text.Wrap
                     }
 
-                    GBadge {
-                        objectName: "resultStale"
-                        visible: root.cardStale
-                        text: qsTr("Settings changed since last test")
+                    GText {
+                        objectName: "resultInfo"
+                        Layout.fillWidth: true
+                        visible: root.cardType === "testOk" && text !== ""
+                        kind: "caption"
+                        muted: true
+                        text: {
+                            var rows = FormLogic.serverInfoRows(root.cardInfo);
+                            var parts = [];
+                            for (var i = 0; i < rows.length; i++)
+                                parts.push(rows[i].label + ": " + rows[i].value);
+                            return parts.join("  ·  ");
+                        }
                     }
 
-                    GButton {
-                        objectName: "resultDismiss"
-                        variant: "ghost"
-                        iconName: "close"
-                        tip: qsTr("Dismiss this message")
-                        onActivated: root.cardType = ""
+                    GText {
+                        objectName: "resultHelp"
+                        Layout.fillWidth: true
+                        visible: root.cardType !== "testOk"
+                        kind: "caption"
+                        muted: true
+                        text: qsTr("Check that the address is right and the server is running, that the token is current, and for HTTPS with your own certificate authority, that its CA certificate is installed in your system's trust store (grab has no option to skip certificate checks).")
                     }
-                }
-
-                GText {
-                    objectName: "resultStatus"
-                    Layout.fillWidth: true
-                    visible: text !== ""
-                    text: root.cardStatus
-                    wrapMode: Text.Wrap
-                }
-
-                GText {
-                    objectName: "resultInfo"
-                    Layout.fillWidth: true
-                    visible: root.cardType === "testOk" && text !== ""
-                    kind: "caption"
-                    muted: true
-                    text: {
-                        var rows = FormLogic.serverInfoRows(root.cardInfo);
-                        var parts = [];
-                        for (var i = 0; i < rows.length; i++)
-                            parts.push(rows[i].label + ": " + rows[i].value);
-                        return parts.join("  ·  ");
-                    }
-                }
-
-                GText {
-                    objectName: "resultHelp"
-                    Layout.fillWidth: true
-                    visible: root.cardType !== "testOk"
-                    kind: "caption"
-                    muted: true
-                    text: qsTr("Check that the address is right and the server is running, that the token is current, and for HTTPS with your own certificate authority, that its CA certificate is installed in your system's trust store (grab has no option to skip certificate checks).")
                 }
             }
         }

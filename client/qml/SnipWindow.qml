@@ -100,6 +100,13 @@ Window {
     readonly property string hintText: {
         if (hintMessage !== "")
             return hintMessage;
+        const focus = activeFocusItem;
+        if (focus && (uiState === "initial" || uiState === "selected" || uiState === "display")) {
+            if (focus.objectName.startsWith("handle-"))
+                return qsTr("Arrows resize · Shift moves by 10 pixels · Enter uploads");
+            if (focus.onImage === true && focus.description)
+                return focus.description;
+        }
         switch (uiState) {
         case "initial": return qsTr("Drag to select · D full display · Esc discards · F1 keys");
         case "dragging": return qsTr("Release to finish · Shift for a square · Esc cancels the drag");
@@ -281,9 +288,10 @@ Window {
 
     function toggleHelp(open: bool) {
         helpOpen = open;
-        if (open)
+        if (open) {
+            helpScroll.contentY = 0;
             helpClose.forceActiveFocus(Qt.TabFocusReason);
-        else
+        } else
             focusSelection();
     }
 
@@ -900,8 +908,14 @@ Window {
             Item {
                 id: dock
                 objectName: "dock"
+                readonly property var occupied: {
+                    var areas = root.handlesVisible ? SelectionMath.handleBoxes(root.selLogical) : [];
+                    if (readout.visible)
+                        areas.push(SelectionMath.makeRect(readout.x, readout.y, readout.width, readout.height));
+                    return areas;
+                }
                 readonly property var position: root.hasRect && root.uiState !== "dragging"
-                    ? SelectionMath.dockPosition(root.selLogical, width, height, overlay.width, overlay.height, 8, 16)
+                    ? SelectionMath.dockPosition(root.selLogical, width, height, overlay.width, overlay.height, 8, 16, occupied)
                     : ({ x: Math.round((overlay.width - width) / 2), y: 16 })
                 x: position.x
                 y: position.y
@@ -1338,18 +1352,21 @@ Window {
                 }
             }
 
-            // Hint line. It moves to the top edge when the dock occupies the bottom.
+            // Let the hint step aside when both edges are occupied.
             Rectangle {
                 id: hint
                 objectName: "hint"
-                readonly property bool atTop: dock.y + dock.height > overlay.height - height - 24 && dock.y > height + 40
-                // On a crowded screen the size readout matters more than the standing hint, so
-                // the hint steps aside. Messages that answer a key press are always shown.
-                readonly property bool coversReadout: readout.visible && x < readout.x + readout.width
-                    && readout.x < x + width && y < readout.y + readout.height && readout.y < y + height
-                visible: root.hintText !== "" && (root.hintMessage !== "" || !coversReadout)
+                function clearAt(top: real): bool {
+                    const area = SelectionMath.makeRect(x, top, width, height);
+                    return !dock.occupied.some(item => SelectionMath.overlaps(area, item))
+                        && (!dock.visible || !SelectionMath.overlaps(area,
+                            SelectionMath.makeRect(dock.x, dock.y, dock.width, dock.height)));
+                }
+                readonly property real bottomY: overlay.height - height - Theme.s4
+                readonly property bool atBottom: clearAt(bottomY)
+                visible: root.hintText !== "" && (atBottom || clearAt(Theme.s4))
                 anchors.horizontalCenter: parent.horizontalCenter
-                y: atTop ? Theme.s4 : overlay.height - height - Theme.s4
+                y: atBottom ? bottomY : Theme.s4
                 width: Math.min(overlay.width - 32, hintLabel.implicitWidth + 2 * Theme.s4)
                 height: hintLabel.height + 2 * Theme.s1
                 radius: Math.min(height / 2, 16)
@@ -1363,6 +1380,8 @@ Window {
                     anchors.centerIn: parent
                     width: Math.min(implicitWidth, overlay.width - 32 - 2 * Theme.s4)
                     horizontalAlignment: Text.AlignHCenter
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
                     color: Theme.snipText
                     font.weight: root.hintMessage !== "" ? Font.DemiBold : Font.Normal
                     text: root.hintText
@@ -1389,7 +1408,7 @@ Window {
             visible: root.helpOpen
             anchors.centerIn: parent
             width: Math.min(overlay.width - 32, Math.round(Theme.base * 40))
-            height: Math.min(overlay.height - 32, helpColumn.implicitHeight + 2 * Theme.s5)
+            height: Math.min(overlay.height - 32, helpColumn.implicitHeight + helpClose.height + 3 * Theme.s5)
             radius: Theme.radiusCard
             color: Theme.snipPanel
             border.width: 1
@@ -1404,73 +1423,86 @@ Window {
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
             }
 
-            ColumnLayout {
-                id: helpColumn
+            Flickable {
+                id: helpScroll
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
+                anchors.bottom: helpClose.top
                 anchors.margins: Theme.s5
-                spacing: Theme.s2
+                contentWidth: width
+                contentHeight: helpColumn.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
 
-                GText {
-                    kind: "title"
-                    color: Theme.snipText
-                    text: qsTr("Keys")
-                }
+                ColumnLayout {
+                    id: helpColumn
+                    width: helpScroll.width
+                    spacing: Theme.s2
 
-                Repeater {
-                    model: [
-                        { keys: qsTr("Enter"), what: qsTr("Upload the selection (the only way to upload, with the Upload button)") },
-                        { keys: qsTr("Esc"), what: qsTr("Cancel the drag, cancel the upload, or close") },
-                        { keys: qsTr("Arrows"), what: qsTr("Create a selection, then move it by 1 pixel") },
-                        { keys: qsTr("Shift+Arrows"), what: qsTr("Move by 10 pixels") },
-                        { keys: qsTr("Ctrl+Arrows"), what: qsTr("Resize from the bottom-right corner (with Shift: 10 pixels)") },
-                        { keys: qsTr("Tab"), what: qsTr("Selection, its 8 handles, then the toolbar. Arrows move a focused handle.") },
-                        { keys: qsTr("D or Ctrl+A"), what: qsTr("Whole display") },
-                        { keys: qsTr("R"), what: qsTr("Region") },
-                        { keys: qsTr("W"), what: qsTr("Window (not available yet)") },
-                        { keys: qsTr("M"), what: qsTr("Magnifier on or off") },
-                        { keys: qsTr("Ctrl+C"), what: qsTr("Copy the link after an upload") },
-                        { keys: qsTr("Right-click"), what: qsTr("Clear the selection, or close when there is none") },
-                        { keys: qsTr("F1 or ?"), what: qsTr("Show or hide this list") }
-                    ]
+                    GText {
+                        kind: "title"
+                        color: Theme.snipText
+                        text: qsTr("Keys")
+                    }
 
-                    delegate: RowLayout {
-                        id: keyRow
-                        required property var modelData
-                        Layout.fillWidth: true
-                        spacing: Theme.s4
+                    Repeater {
+                        model: [
+                            { keys: qsTr("Enter"), what: qsTr("Upload the selection (the only way to upload, with the Upload button)") },
+                            { keys: qsTr("Esc"), what: qsTr("Cancel the drag, cancel the upload, or close") },
+                            { keys: qsTr("Arrows"), what: qsTr("Create a selection, then move it by 1 pixel") },
+                            { keys: qsTr("Shift+Arrows"), what: qsTr("Move by 10 pixels") },
+                            { keys: qsTr("Ctrl+Arrows"), what: qsTr("Resize from the bottom-right corner (with Shift: 10 pixels)") },
+                            { keys: qsTr("Tab"), what: qsTr("Selection, its 8 handles, then the toolbar. Arrows move a focused handle.") },
+                            { keys: qsTr("D or Ctrl+A"), what: qsTr("Whole display") },
+                            { keys: qsTr("R"), what: qsTr("Region") },
+                            { keys: qsTr("W"), what: qsTr("Window (not available yet)") },
+                            { keys: qsTr("M"), what: qsTr("Magnifier on or off") },
+                            { keys: qsTr("Ctrl+C"), what: qsTr("Copy the link after an upload") },
+                            { keys: qsTr("Right-click"), what: qsTr("Clear the selection, or close when there is none") },
+                            { keys: qsTr("F1 or ?"), what: qsTr("Show or hide this list") }
+                        ]
 
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: keyRow.modelData.keys + ": " + keyRow.modelData.what
-
-                        GText {
-                            Layout.preferredWidth: Math.round(Theme.base * 9)
-                            Layout.alignment: Qt.AlignTop
-                            kind: "mono"
-                            color: Theme.snipText
-                            text: keyRow.modelData.keys
-                            Accessible.ignored: true
-                        }
-
-                        GText {
+                        delegate: RowLayout {
+                            id: keyRow
+                            required property var modelData
                             Layout.fillWidth: true
-                            color: Theme.snipTextMuted
-                            text: keyRow.modelData.what
-                            Accessible.ignored: true
+                            spacing: Theme.s4
+
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: keyRow.modelData.keys + ": " + keyRow.modelData.what
+
+                            GText {
+                                Layout.preferredWidth: Math.round(Theme.base * 9)
+                                Layout.alignment: Qt.AlignTop
+                                kind: "mono"
+                                color: Theme.snipText
+                                text: keyRow.modelData.keys
+                                Accessible.ignored: true
+                            }
+
+                            GText {
+                                Layout.fillWidth: true
+                                color: Theme.snipTextMuted
+                                text: keyRow.modelData.what
+                                Accessible.ignored: true
+                            }
                         }
                     }
                 }
+            }
 
-                GButton {
-                    id: helpClose
-                    objectName: "helpClose"
-                    Layout.alignment: Qt.AlignRight
-                    onImage: true
-                    text: qsTr("Close")
-                    keyHint: qsTr("Esc")
-                    onActivated: root.toggleHelp(false)
-                }
+            GButton {
+                id: helpClose
+                objectName: "helpClose"
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.margins: Theme.s5
+                onImage: true
+                text: qsTr("Close")
+                keyHint: qsTr("Esc")
+                onActivated: root.toggleHelp(false)
             }
         }
     }

@@ -152,7 +152,7 @@ Item {
             compare(fixture.calls, ["save"]);                // values unchanged since the test: no new writes needed
             compare(fixture.saved.serverUrl, "https://grab.home.lan:8443");
             verify(!win.dirty);
-            compare(child("statusLabel").text, "Saved");
+            compare(child("statusLabel").text, "Saved · Connection works");
             verify(child("nextShortcutBanner").visible);
 
             // Opening Settings again shows the saved values as the clean baseline.
@@ -429,7 +429,7 @@ Item {
             compare(win.draftRetention, 7);
             compare(spin.value, 7);
             compare(spin.contentItem.text, "7 days");
-            compare(child("retentionSentence").text, "New uploads expire after 7 days (server-enforced).");
+            compare(child("retentionSentence").text, "Request expiry after 7 days for new uploads.");
             verify(child("chip7").checked && !child("chip0").checked);
             verify(win.dirty);
             compare(fixture.writeCount, 0);
@@ -439,7 +439,7 @@ Item {
             compare(spin.to, 106751);
             win.setRetention(5000, false);
             compare(win.draftRetention, 5000);
-            verify(child("retentionUnit").text.indexOf("often 90") >= 0);
+            verify(child("retentionUnit").text.indexOf("Run Test connection") >= 0);
         }
 
         function test_retentionTypedAndClampedToServerMaximum() {   // SET-08
@@ -464,6 +464,12 @@ Item {
             verify(child("retentionNote").visible);
             compare(child("retentionNote").text, "Server allows at most 365 days.");
             compare(spin.value, 365);
+
+            input.forceActiveFocus();
+            keyClick(Qt.Key_Up);
+            keyClick(Qt.Key_Up);
+            compare(win.draftRetention, 365);
+            compare(win.retentionNote, "Server allows at most 365 days.");
 
             win.setRetention(7, true);
             compare(win.retentionNote, "");

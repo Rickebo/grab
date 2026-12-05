@@ -9,7 +9,8 @@ var SelectionMath = {
     isValidRect: isValidRect, fullRect: fullRect, defaultRect: defaultRect, rectFromDrag: rectFromDrag,
     moveRect: moveRect, resizeFromBottomRight: resizeFromBottomRight, nudgeHandle: nudgeHandle,
     dragHandle: dragHandle, confirmArgs: confirmArgs, coreCrop: coreCrop, coreCropCover: coreCropCover, logicalRect: logicalRect,
-    readoutText: readoutText, positionText: positionText, handleName: handleName, dockPosition: dockPosition
+    readoutText: readoutText, positionText: positionText, handleName: handleName,
+    handleBoxes: handleBoxes, overlaps: overlaps, dockPosition: dockPosition
 };
 var FormLogic = {
     RETENTION_PRESETS: RETENTION_PRESETS, checkServerUrl: checkServerUrl, checkToken: checkToken,

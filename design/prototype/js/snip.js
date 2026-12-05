@@ -225,7 +225,9 @@ var Snip = (function () {
         // Dock position: at the selection (16 px clear of the handles), or top center when there is none.
         var dock = $("snip-dock");
         var dw = dock.offsetWidth, dh = dock.offsetHeight, pos;
-        if (hasRect && s !== "dragging") pos = M.dockPosition(lr, dw, dh, W, H, 8, 16);
+        var occupied = handles ? M.handleBoxes(lr) : [];
+        if (hasRect) occupied.push(M.makeRect(readout.offsetLeft, readout.offsetTop, readout.offsetWidth, readout.offsetHeight));
+        if (hasRect && s !== "dragging") pos = M.dockPosition(lr, dw, dh, W, H, 8, 16, occupied);
         else pos = { x: Math.round((W - dw) / 2), y: 16 };
         place(dock, pos.x, pos.y);
         dock.style.visibility = s === "dragging" ? "hidden" : "visible";
@@ -239,7 +241,10 @@ var Snip = (function () {
         }
         var hint = $("snip-hint");
         hint.classList.toggle("is-alert", !!st.hintMsg);
-        hint.textContent = st.hintMsg || {
+        var focusedAction = document.activeElement.closest("#snip-toolbar button");
+        var focusHint = focusedHandle() ? "Arrows resize · Shift moves by 10 pixels · Enter uploads"
+            : (focusedAction ? focusedAction.title || focusedAction.getAttribute("aria-label") : "");
+        hint.textContent = st.hintMsg || focusHint || {
             initial: "Drag to select · D full display · Esc discards · F1 keys",
             dragging: "Release to finish · Shift for a square · Esc cancels the drag",
             selected: "Enter uploads · Arrows move · Tab reaches the handles · Esc discards",
@@ -251,15 +256,16 @@ var Snip = (function () {
             successCopyFailed: "Enter tries the copy again · Esc closes"
         }[s];
 
-        // Keep the hint clear of the dock: it moves to the top edge when the dock sits at the bottom.
+        // Keep the hint clear of the dock, handles and size readout.
         hint.classList.remove("at-top", "is-aside");
-        if (pos.y + dh > H - hint.offsetHeight - 24 && pos.y > hint.offsetHeight + 40) hint.classList.add("at-top");
-        // On a crowded screen the size readout matters more than the standing hint: the hint
-        // steps aside (it stays available as the overlay's description and under F1).
-        // Messages that answer a key press are always shown.
-        var hr = hint.getBoundingClientRect(), rr = readout.getBoundingClientRect();
-        var covers = hasRect && hr.left < rr.right && rr.left < hr.right && hr.top < rr.bottom && rr.top < hr.bottom;
-        hint.classList.toggle("is-aside", covers && !st.hintMsg);
+        if (s !== "dragging") occupied.push(M.makeRect(pos.x, pos.y, dw, dh));
+        function hintObscuresSelection() {
+            var hr = hint.getBoundingClientRect(), origin = root.getBoundingClientRect();
+            var area = M.makeRect(hr.left - origin.left, hr.top - origin.top, hr.width, hr.height);
+            return occupied.some(function (item) { return M.overlaps(area, item); });
+        }
+        if (hintObscuresSelection()) hint.classList.add("at-top");
+        hint.classList.toggle("is-aside", hintObscuresSelection());
 
         renderMagnifier(s);
         fixFocus(s);
@@ -572,7 +578,11 @@ var Snip = (function () {
     function toggleHelp(openIt) {
         st.help = openIt;
         $("snip-help").hidden = !openIt;
-        if (openIt) { st.helpReturn = document.activeElement; $("snip-help-close").focus(); }
+        if (openIt) {
+            st.helpReturn = document.activeElement;
+            focusEl($("snip-help-close"));
+            $("snip-help").scrollTop = 0;
+        }
         else { focusEl(st.helpReturn && root.contains(st.helpReturn) ? st.helpReturn : root); render(); }
     }
 
@@ -676,6 +686,7 @@ var Snip = (function () {
         root = $("snip");
         selEl = $("snip-sel");
         root.addEventListener("keydown", onKeyDown);
+        root.addEventListener("focusin", function () { if (isOpen && !st.help) queueMicrotask(render); });
         root.addEventListener("pointerdown", onPointerDown);
         root.addEventListener("pointermove", onPointerMove);
         root.addEventListener("pointerup", onPointerUp);

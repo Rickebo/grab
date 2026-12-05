@@ -211,11 +211,22 @@ function handleAnchor(handle) {
     };
 }
 
+function handleBoxes(rect) {
+    return HANDLES.map(function (handle) {
+        var anchor = handleAnchor(handle);
+        return makeRect(rect.x + rect.w * anchor.fx - 12, rect.y + rect.h * anchor.fy - 12, 24, 24);
+    });
+}
+
+function overlaps(a, b) {
+    return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
 // Top-left position for a floating panel of size pw x ph docked to the logical rect `lr`
 // inside a window of winW x winH: below the rect, else above, else inside its bottom edge.
 // `gap` is the margin to the window edge. `clear` is the distance kept from the rect's edge so
 // that the panel never covers the resize handles (default: gap).
-function dockPosition(lr, pw, ph, winW, winH, gap, clear) {
+function dockPosition(lr, pw, ph, winW, winH, gap, clear, avoid) {
     var c = clear === undefined ? gap : clear;
     var x = clampNumber(lr.x + lr.w - pw, gap, Math.max(gap, winW - pw - gap));
     var y;
@@ -225,5 +236,30 @@ function dockPosition(lr, pw, ph, winW, winH, gap, clear) {
         y = lr.y - c - ph;
     else
         y = Math.max(gap, Math.min(winH - ph - gap, lr.y + lr.h - ph - c));
-    return { x: Math.round(x), y: Math.round(y) };
+    var preferred = { x: Math.round(x), y: Math.round(y) };
+    if (!avoid || !avoid.length)
+        return preferred;
+
+    var maxX = Math.floor(winW - pw - gap);
+    var maxY = Math.floor(winH - ph - gap);
+    var xs = [preferred.x, gap, maxX];
+    var ys = [preferred.y, gap, maxY];
+    // A free placement can slide up to a window edge or an obstacle without
+    // intersecting it. Use those edges instead of searching every pixel.
+    avoid.forEach(function (item) {
+        xs.push(Math.floor(item.x - pw), Math.ceil(item.x + item.w));
+        ys.push(Math.floor(item.y - ph), Math.ceil(item.y + item.h));
+    });
+    for (var i = 0; i < ys.length; i++) {
+        if (ys[i] < gap || ys[i] > maxY)
+            continue;
+        for (var j = 0; j < xs.length; j++) {
+            if (xs[j] < gap || xs[j] > maxX)
+                continue;
+            var candidate = makeRect(xs[j], ys[i], pw, ph);
+            if (!avoid.some(function (item) { return overlaps(candidate, item); }))
+                return { x: candidate.x, y: candidate.y };
+        }
+    }
+    return preferred;
 }
