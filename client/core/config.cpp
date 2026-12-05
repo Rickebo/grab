@@ -13,6 +13,10 @@ namespace {
 
 QString configPath()
 {
+    const QString overridePath = qEnvironmentVariable("GRAB_CONFIG_FILE");
+    if (!overridePath.isEmpty()) {
+        return overridePath;
+    }
     return QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)
         + QStringLiteral("/config.json");
 }

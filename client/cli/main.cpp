@@ -7,6 +7,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QEventLoop>
+#include <QFile>
 #include <QFileInfo>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -15,6 +16,10 @@
 #include <QTemporaryDir>
 #include <QTextStream>
 #include <memory>
+
+#ifdef Q_OS_UNIX
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -26,6 +31,14 @@ int openDesktop(const QString &command)
         QTextStream(stderr) << QStringLiteral("grab: the desktop app was not found.\n");
         return 1;
     }
+#ifdef Q_OS_UNIX
+    QByteArray path = QFile::encodeName(executable);
+    QByteArray argument = command.toUtf8();
+    char *args[] = { path.data(), argument.data(), nullptr };
+    execv(path.constData(), args);
+    QTextStream(stderr) << QStringLiteral("grab: could not run the desktop app.\n");
+    return 1;
+#else
     QProcess process;
     process.setProcessChannelMode(QProcess::ForwardedChannels);
     process.start(executable, { command });
@@ -35,6 +48,7 @@ int openDesktop(const QString &command)
         return 1;
     }
     return process.exitCode();
+#endif
 }
 
 int uploadPaths(const QStringList &paths, bool desktopNotification)

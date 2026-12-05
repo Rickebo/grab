@@ -1,0 +1,134 @@
+#include "capture.h"
+
+#include <QCursor>
+#include <QGuiApplication>
+#include <QImageReader>
+#include <QPixmap>
+#include <QScreen>
+#include <QTimer>
+#include <QUrl>
+
+#ifdef Q_OS_LINUX
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusObjectPath>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#include <QUuid>
+#endif
+
+namespace grab {
+
+void CaptureRequest::start()
+{
+#ifdef Q_OS_LINUX
+    if (QGuiApplication::platformName() == QStringLiteral("xcb")
+        && !qEnvironmentVariableIsSet("WAYLAND_DISPLAY")) {
+        QScreen *screen = QGuiApplication::screenAt(QCursor::pos());
+        if (!screen) {
+            screen = QGuiApplication::primaryScreen();
+        }
+        const QImage frame = screen ? screen->grabWindow(0).toImage() : QImage();
+        if (frame.isNull()) {
+            emit failed(QStringLiteral("Could not capture the display."));
+        } else {
+            emit captured(frame);
+        }
+        return;
+    }
+
+    auto bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected()) {
+        emit failed(QStringLiteral("Could not connect to the desktop session bus."));
+        return;
+    }
+    const QString service = QStringLiteral("org.freedesktop.portal.Desktop");
+    const QString root = QStringLiteral("/org/freedesktop/portal/desktop");
+    const QString requestInterface = QStringLiteral("org.freedesktop.portal.Request");
+    const QString token = QStringLiteral("grab_") + QUuid::createUuid().toString(QUuid::Id128);
+    QString sender = bus.baseService().mid(1);
+    sender.replace(QLatin1Char('.'), QLatin1Char('_'));
+    const QString path = root + QStringLiteral("/request/") + sender + QLatin1Char('/') + token;
+    const auto responseSlot = SLOT(receiveResponse(uint,QVariantMap));
+    if (!bus.connect(service, path, requestInterface, QStringLiteral("Response"), this, responseSlot)) {
+        emit failed(QStringLiteral("Could not watch for a response from the screenshot portal."));
+        return;
+    }
+
+    auto request = QDBusMessage::createMethodCall(service, root,
+        QStringLiteral("org.freedesktop.portal.Screenshot"), QStringLiteral("Screenshot"));
+    const QVariantMap options {
+        { QStringLiteral("handle_token"), token },
+        { QStringLiteral("interactive"), false },
+    };
+    request << QString() << options;
+    auto *pending = new QDBusPendingCallWatcher(bus.asyncCall(request), this);
+    connect(pending, &QDBusPendingCallWatcher::finished, this,
+            [this, bus, service, path, requestInterface, responseSlot](QDBusPendingCallWatcher *watcher) mutable {
+        const QDBusPendingReply<QDBusObjectPath> reply = *watcher;
+        watcher->deleteLater();
+        if (finished_) {
+            return;
+        }
+        if (reply.isError()) {
+            finished_ = true;
+            emit failed(QStringLiteral("The screenshot portal could not start: %1").arg(reply.error().message()));
+            return;
+        }
+        const QString actual = reply.value().path();
+        if (actual != path) {
+            bus.connect(service, actual, requestInterface, QStringLiteral("Response"), this, responseSlot);
+        }
+        QTimer::singleShot(120000, this, [this, bus, service, requestInterface, actual]() mutable {
+            if (finished_) {
+                return;
+            }
+            finished_ = true;
+            const auto close = QDBusMessage::createMethodCall(service, actual, requestInterface, QStringLiteral("Close"));
+            bus.asyncCall(close);
+            emit failed(QStringLiteral("The screenshot portal did not respond."));
+        });
+    });
+#else
+    QScreen *screen = QGuiApplication::screenAt(QCursor::pos());
+    if (!screen) {
+        screen = QGuiApplication::primaryScreen();
+    }
+    const QImage frame = screen ? screen->grabWindow(0).toImage() : QImage();
+    if (frame.isNull()) {
+        emit failed(QStringLiteral("Could not capture the display. Check your screen recording permissions."));
+    } else {
+        emit captured(frame);
+    }
+#endif
+}
+
+void CaptureRequest::receiveResponse(uint response, const QVariantMap &results)
+{
+    if (finished_) {
+        return;
+    }
+    finished_ = true;
+    if (response == 1) {
+        emit cancelled();
+        return;
+    }
+    if (response != 0) {
+        emit failed(QStringLiteral("The screenshot portal could not capture the screen."));
+        return;
+    }
+    const QUrl location(results.value(QStringLiteral("uri")).toString());
+    if (!location.isLocalFile()) {
+        emit failed(QStringLiteral("The screenshot portal did not return a local image."));
+        return;
+    }
+    QImageReader reader(location.toLocalFile());
+    const QImage frame = reader.read();
+    if (frame.isNull()) {
+        emit failed(QStringLiteral("Could not read the desktop screenshot: %1").arg(reader.errorString()));
+        return;
+    }
+    emit captured(frame);
+}
+
+}
