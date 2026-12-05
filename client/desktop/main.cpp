@@ -13,7 +13,6 @@
 #include <QScreen>
 #include <QTextStream>
 #include <QTimer>
-#include <cmath>
 
 namespace {
 
@@ -36,29 +35,6 @@ public:
 private:
     QImage image_;
 };
-
-QImage frameOnScreen(const QImage &frame, QScreen *screen)
-{
-    if (!screen || screen->virtualSiblings().size() < 2) {
-        return frame;
-    }
-    const QRect workspace = screen->virtualGeometry();
-    if (workspace.isEmpty()) {
-        return frame;
-    }
-    const QRect geometry = screen->geometry().translated(-workspace.topLeft());
-    const qreal scaleX = qreal(frame.width()) / workspace.width();
-    const qreal scaleY = qreal(frame.height()) / workspace.height();
-    if (scaleX < 0.99 || scaleY < 0.99 || std::abs(scaleX - scaleY) > 0.015) {
-        return frame;
-    }
-    const QRect pixels(
-        QPoint(qRound(geometry.x() * scaleX), qRound(geometry.y() * scaleY)),
-        QSize(qRound(geometry.width() * scaleX), qRound(geometry.height() * scaleY)));
-    const QSize native = screen->size() * screen->devicePixelRatio();
-    const auto region = frame.copy(pixels.intersected(frame.rect()));
-    return region.scaled(native, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-}
 
 void reportError(const QString &error)
 {
@@ -111,7 +87,9 @@ int main(int argc, char **argv)
     }
     grab::CaptureRequest capture;
     QObject::connect(&capture, &grab::CaptureRequest::captured, &app, [&](const QImage &image) {
-        const QImage frame = frameOnScreen(image, screen);
+        const QImage frame = screen && screen->virtualSiblings().size() > 1
+            ? grab::frameForDisplay(image, screen->virtualGeometry(), screen->geometry())
+            : image;
         auto *controller = new grab::SnipController(frame, config, &engine);
         engine.addImageProvider(QStringLiteral("frame"), new FrameProvider(frame));
         auto *window = openWindow(engine, QStringLiteral("SnipWindow"), *controller);

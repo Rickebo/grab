@@ -7,6 +7,7 @@
 #include <QScreen>
 #include <QTimer>
 #include <QUrl>
+#include <cmath>
 
 #ifdef Q_OS_LINUX
 #include <QDBusConnection>
@@ -18,6 +19,25 @@
 #endif
 
 namespace grab {
+
+QImage frameForDisplay(const QImage &frame, const QRect &workspace, const QRect &display)
+{
+    if (workspace.isEmpty() || display.isEmpty()) {
+        return frame;
+    }
+    const QRect geometry = display.translated(-workspace.topLeft());
+    const qreal scaleX = qreal(frame.width()) / workspace.width();
+    const qreal scaleY = qreal(frame.height()) / workspace.height();
+    if (scaleX < 0.99 || scaleY < 0.99 || std::abs(scaleX - scaleY) > 0.015) {
+        return frame;
+    }
+    const int left = qRound(geometry.x() * scaleX);
+    const int top = qRound(geometry.y() * scaleY);
+    const int right = qRound((geometry.x() + geometry.width()) * scaleX);
+    const int bottom = qRound((geometry.y() + geometry.height()) * scaleY);
+    const QRect pixels = QRect(left, top, right - left, bottom - top).intersected(frame.rect());
+    return pixels.isEmpty() ? frame : frame.copy(pixels);
+}
 
 void CaptureRequest::start()
 {

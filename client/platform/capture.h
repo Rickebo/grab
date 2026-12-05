@@ -7,6 +7,8 @@
 
 namespace grab {
 
+QImage frameForDisplay(const QImage &frame, const QRect &workspace, const QRect &display);
+
 class CaptureRequest : public QObject
 {
     Q_OBJECT
