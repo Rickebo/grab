@@ -86,6 +86,10 @@ need a desktop-session test. Use conventional commits. Release-worthy
 changes on `main` trigger the GitHub release and publish matching image and
 Helm chart versions to GHCR.
 
+Run the [interactive UI prototype](design/prototype/README.md) to try the
+snip and settings flows. The [UX test records](design/ux-tests/) include the
+Sonnet walkthroughs and the regression checks for their findings.
+
 On some desktop portal versions, capturing a frame also creates a local
 screenshot file in the user's Pictures directory. Only the selected crop is
 sent by a region upload.
