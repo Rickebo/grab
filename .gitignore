@@ -1,3 +1,5 @@
 /build*/
 /data/
 /server/grabd
+/dist/
+/package/
