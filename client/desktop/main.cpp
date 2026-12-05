@@ -85,11 +85,8 @@ int main(int argc, char **argv)
     if (!screen) {
         screen = QGuiApplication::primaryScreen();
     }
-    grab::CaptureRequest capture;
-    QObject::connect(&capture, &grab::CaptureRequest::captured, &app, [&](const QImage &image) {
-        const QImage frame = screen && screen->virtualSiblings().size() > 1
-            ? grab::frameForDisplay(image, screen->virtualGeometry(), screen->geometry())
-            : image;
+    grab::CaptureRequest capture(screen);
+    QObject::connect(&capture, &grab::CaptureRequest::captured, &app, [&](const QImage &frame) {
         auto *controller = new grab::SnipController(frame, config, &engine);
         engine.addImageProvider(QStringLiteral("frame"), new FrameProvider(frame));
         auto *window = openWindow(engine, QStringLiteral("SnipWindow"), *controller);

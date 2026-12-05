@@ -1,6 +1,5 @@
 #include "capture.h"
 
-#include <QCursor>
 #include <QGuiApplication>
 #include <QImageReader>
 #include <QPixmap>
@@ -39,24 +38,32 @@ QImage frameForDisplay(const QImage &frame, const QRect &workspace, const QRect 
     return pixels.isEmpty() ? frame : frame.copy(pixels);
 }
 
+CaptureRequest::CaptureRequest(QScreen *screen)
+    : screen_(screen)
+{
+}
+
 void CaptureRequest::start()
 {
 #ifdef Q_OS_LINUX
-    if (QGuiApplication::platformName() == QStringLiteral("xcb")
-        && !qEnvironmentVariableIsSet("WAYLAND_DISPLAY")) {
-        QScreen *screen = QGuiApplication::screenAt(QCursor::pos());
-        if (!screen) {
-            screen = QGuiApplication::primaryScreen();
-        }
-        const QImage frame = screen ? screen->grabWindow(0).toImage() : QImage();
-        if (frame.isNull()) {
-            emit failed(QStringLiteral("Could not capture the display."));
-        } else {
-            emit captured(frame);
-        }
+    if (QGuiApplication::platformName() != QStringLiteral("xcb")
+        || qEnvironmentVariableIsSet("WAYLAND_DISPLAY")) {
+        startPortal();
         return;
     }
+#endif
 
+    const QImage frame = screen_ ? screen_->grabWindow(0).toImage() : QImage();
+    if (frame.isNull()) {
+        emit failed(QStringLiteral("Could not capture the display. Check your screen recording permissions."));
+    } else {
+        emit captured(frame);
+    }
+}
+
+#ifdef Q_OS_LINUX
+void CaptureRequest::startPortal()
+{
     auto bus = QDBusConnection::sessionBus();
     if (!bus.isConnected()) {
         emit failed(QStringLiteral("Could not connect to the desktop session bus."));
@@ -109,19 +116,8 @@ void CaptureRequest::start()
             emit failed(QStringLiteral("The screenshot portal did not respond."));
         });
     });
-#else
-    QScreen *screen = QGuiApplication::screenAt(QCursor::pos());
-    if (!screen) {
-        screen = QGuiApplication::primaryScreen();
-    }
-    const QImage frame = screen ? screen->grabWindow(0).toImage() : QImage();
-    if (frame.isNull()) {
-        emit failed(QStringLiteral("Could not capture the display. Check your screen recording permissions."));
-    } else {
-        emit captured(frame);
-    }
-#endif
 }
+#endif
 
 void CaptureRequest::receiveResponse(uint response, const QVariantMap &results)
 {
@@ -148,7 +144,11 @@ void CaptureRequest::receiveResponse(uint response, const QVariantMap &results)
         emit failed(QStringLiteral("Could not read the desktop screenshot: %1").arg(reader.errorString()));
         return;
     }
-    emit captured(frame);
+    if (screen_ && screen_->virtualSiblings().size() > 1) {
+        emit captured(frameForDisplay(frame, screen_->virtualGeometry(), screen_->geometry()));
+    } else {
+        emit captured(frame);
+    }
 }
 
 }

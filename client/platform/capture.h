@@ -2,8 +2,11 @@
 
 #include <QImage>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QVariantMap>
+
+class QScreen;
 
 namespace grab {
 
@@ -14,7 +17,7 @@ class CaptureRequest : public QObject
     Q_OBJECT
 
 public:
-    using QObject::QObject;
+    explicit CaptureRequest(QScreen *screen);
     void start();
 
 signals:
@@ -26,6 +29,9 @@ private slots:
     void receiveResponse(uint response, const QVariantMap &results);
 
 private:
+    void startPortal();
+
+    QPointer<QScreen> screen_;
     bool finished_ = false;
 };
 
