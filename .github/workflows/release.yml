@@ -77,6 +77,12 @@ jobs:
           printf '%s' "$GHCR_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           helm package packaging/helm/grab --version "$VERSION" --app-version "$VERSION" --destination dist
           helm push "dist/grab-$VERSION.tgz" oci://ghcr.io/rickebo/charts
+      - name: Verify GHCR artifacts
+        run: |
+          docker buildx imagetools inspect --raw "ghcr.io/rickebo/grab:$VERSION" |
+            jq -e '[.manifests[].platform | select(.os == "linux") | .architecture]
+                   | (index("amd64") != null and index("arm64") != null)'
+          helm pull oci://ghcr.io/rickebo/charts/grab --version "$VERSION" --destination "$RUNNER_TEMP"
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
