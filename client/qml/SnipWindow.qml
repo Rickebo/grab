@@ -1327,7 +1327,11 @@ Window {
                 id: hint
                 objectName: "hint"
                 readonly property bool atTop: dock.y + dock.height > overlay.height - height - 24 && dock.y > height + 40
-                visible: root.hintText !== ""
+                // On a crowded screen the size readout matters more than the standing hint, so
+                // the hint steps aside. Messages that answer a key press are always shown.
+                readonly property bool coversReadout: readout.visible && x < readout.x + readout.width
+                    && readout.x < x + width && y < readout.y + readout.height && readout.y < y + height
+                visible: root.hintText !== "" && (root.hintMessage !== "" || !coversReadout)
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: atTop ? Theme.s4 : overlay.height - height - Theme.s4
                 width: Math.min(overlay.width - 32, hintLabel.implicitWidth + 2 * Theme.s4)

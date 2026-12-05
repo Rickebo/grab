@@ -18,13 +18,13 @@ var Settings = (function () {
         c.testConnection = function () {
             Proto.log("settings", "testConnection", []);
             var scn = Proto.scenario.test;
-            set({ busy: true, statusKind: "testing", status: "Contacting server…", serverInfo: {} }); // cleared when a test starts
+            set({ busy: true, statusKind: "testing", status: "Testing connection…", serverInfo: {} }); // cleared when a test starts
             timer = setTimeout(function () {
-                var errors = { auth: "401 Unauthorized: token rejected.",
+                var errors = { auth: "The server rejected the upload token. Check it in grab settings.",
                                tls: "TLS handshake failed: the server's certificate is self-signed or its issuer is not trusted.",
                                network: "Could not connect to the server: connection refused." };
                 if (errors[scn]) set({ busy: false, statusKind: "error", status: errors[scn] });
-                else set({ busy: false, statusKind: "success", status: "Connection OK.",
+                else set({ busy: false, statusKind: "success", status: "Connected to the server.",
                            serverInfo: scn === "okNoInfo" ? {} : { maxRetentionDays: 365, defaultRetentionDays: 30, maxUploadBytes: 536870912 } });
             }, scn === "slow" ? 20000 : 900);
         };
@@ -76,7 +76,13 @@ var Settings = (function () {
         if (why) why.textContent = reason || "";
         btn.dataset.reason = reason || "";
     }
+    // Field messages are announced once, with their own text, when they appear or change.
     function message(el, kind, text) {
+        var key = text ? kind + "|" + text : "";
+        if (el.dataset.shown !== key) {
+            el.dataset.shown = key;
+            if (text) Proto.announce(text);
+        }
         el.textContent = "";
         if (!text) return;
         var p = document.createElement("p");
@@ -95,7 +101,9 @@ var Settings = (function () {
         el.textContent = "";
         if (icon) el.innerHTML = '<svg class="icon"><use href="#' + icon + '"/></svg>';
         el.appendChild(document.createTextNode(text));
-        if (text) Proto.announce(text);
+        // A text that was just announced in full (with core's status) is not announced twice.
+        if (text && text !== st.announcedFooter) Proto.announce(text);
+        st.announcedFooter = "";
     }
 
     function render() {
@@ -193,7 +201,12 @@ var Settings = (function () {
             $("page-" + p).hidden = p !== st.page;
         });
 
-        // Footer
+        // Footer. Test connection belongs to the server settings: it is hidden on pages that
+        // have nothing to test.
+        $("btn-test").hidden = st.page === "capture" || st.page === "shortcut";
+        var stale = !!c && c.type !== "saveFailed" && !testedMatchesDraft();
+        if (stale && !st.wasStale) { st.flash = ""; clearTimeout(st.flashTimer); }
+        st.wasStale = stale;
         var problems = (urlErr ? 1 : 0) + (tokErr ? 1 : 0);
         $("btn-test-label").textContent = busy ? "Testing…" : "Test connection";
         $("btn-test").classList.toggle("is-busy", busy);
@@ -204,11 +217,12 @@ var Settings = (function () {
         $("btn-save").classList.toggle("btn-primary", true);
 
         var unverified = !dirty && st.savedNote === "unverified" && !(st.tested && st.tested.ok && testedMatchesDraft());
-        $("test-now").hidden = !(unverified && !busy);
+        $("test-now").hidden = !(unverified && !busy) || $("btn-test").hidden;
         if (busy) setFooter(st.stillWaiting ? "Still waiting. The server may be slow or unreachable." : "Contacting " + hostOf(cleanDraft().serverUrl) + "…", "");
         else if (st.flash) setFooter(st.flash, st.flashClass, st.flashClass === "is-ok" ? "i-check" : st.flashClass === "is-error" ? "i-error" : "");
         else if (problems) setFooter(problems === 1 ? "1 problem" : problems + " problems", "is-error", "i-error");
         else if (isFirstRun() && !valid) setFooter("Enter a server address and token.", "");
+        else if (stale) setFooter(dirty ? "Unsaved changes · Settings changed since last test" : "Settings changed since last test", "");
         else if (dirty) setFooter("Unsaved changes", "");
         else if (unverified) setFooter("Saved, not verified", "", "i-info");
         else setFooter("", "");
@@ -218,10 +232,10 @@ var Settings = (function () {
         $("shortcut-command").value = ctl.shortcutCommand;
         $("shortcut-intro").textContent = kde
             ? "grab does not run in the background, so the key is set in KDE's System Settings. It runs the command below."
-            : "grab for " + (Proto.scenario.platform === "windows" ? "Windows" : "macOS") + " is planned. Until it can record a shortcut here, bind the command below with your system's shortcut tool.";
+            : "Recording a shortcut inside grab is planned for a later release. Until then, use your system's shortcut tool to run the command below.";
         $("shortcut-steps").hidden = !kde;
         $("shortcut-spectacle").hidden = !kde;
-        $("pref-recorder-why").textContent = kde ? "On KDE, shortcuts are set in System Settings." : "Not available yet on this system.";
+        $("pref-recorder-why").textContent = kde ? "On KDE, shortcuts are set in System Settings." : "Planned for a later release.";
         $("pref-recorder").setAttribute("aria-label", "Record a shortcut in grab. Unavailable, coming later. " + $("pref-recorder-why").textContent);
         $("settings-window").dataset.platform = Proto.scenario.platform;
     }
@@ -245,6 +259,9 @@ var Settings = (function () {
             st.tested.info = ok ? ctl.serverInfo : {};
             st.card = { type: ok ? "testOk" : "testFailed", status: ctl.status, info: st.tested.info, host: hostOf(st.tested.serverUrl) };
             if (ok) applyRetentionBound();
+            // Core's own status text is announced, not just the outcome.
+            Proto.announce(ok ? "Connected to " + st.card.host + ". " + ctl.status : "Connection test failed. " + ctl.status);
+            st.announcedFooter = ok ? "Connection works" : "Connection test failed";
             flash(ok ? "Connection works" : "Connection test failed", ok ? "is-ok" : "is-error", 4000);
         }
         render();
@@ -253,6 +270,7 @@ var Settings = (function () {
         var r = F.clampRetention(st.draft.retentionDays, activeInfo());
         st.draft.retentionDays = r.value;
         st.retentionNote = r.clamped ? r.note : "";
+        if (r.clamped) Proto.announce(r.note);
     }
 
     // ------------------------------------------------------------------ actions
@@ -288,7 +306,8 @@ var Settings = (function () {
         ctl.save();
         if (ctl.statusKind === "error") {
             st.card = { type: "saveFailed", status: ctl.status, info: {}, host: "" };
-            st.page = "upload";
+            Proto.announce("Couldn't save settings. " + ctl.status);
+            st.announcedFooter = "Couldn't save settings";
             flash("Couldn't save settings", "is-error", 4000);
             return false;
         }
@@ -337,7 +356,6 @@ var Settings = (function () {
         $("token").value = t;
         st.touched.token = true;
         st.tokenNote = "Pasted, " + t.length + " characters";
-        Proto.announce(st.tokenNote);
         render();
     }
 
@@ -356,9 +374,10 @@ var Settings = (function () {
         $("settings-status").dataset.text = "";
         $("server-url").value = base.serverUrl;
         $("token").value = base.token;
-        $("matrix").hidden = true;
-        $("matrix-toggle").setAttribute("aria-expanded", "false");
+        $("more-providers").hidden = true;
+        $("more-toggle").setAttribute("aria-expanded", "false");
         $("provider-note").textContent = "";
+        $("server-url-msg").dataset.shown = $("token-msg").dataset.shown = "";
         render();
         if (!$("view-settings").hidden) (isFirstRun() ? $("server-url") : $("tab-upload")).focus();
     }
@@ -470,34 +489,22 @@ var Settings = (function () {
             $(id).addEventListener("change", function (e) { if (e.target.checked) { st.draft.archiveFormat = e.target.value; render(); } });
         });
 
-        // Providers: one tab stop, arrows move focus; unavailable ones explain themselves.
-        var providers = Array.prototype.slice.call(document.querySelectorAll(".provider"));
-        function providerNote(p) {
-            $("provider-note").textContent = p.dataset.provider === "http" ? ""
-                : p.querySelector(".provider-name").textContent + " isn't available yet. It is planned for a later version.";
-            if ($("provider-note").textContent) Proto.announce($("provider-note").textContent);
-        }
-        providers.forEach(function (p, i) {
-            p.addEventListener("click", function () { p.focus(); providerNote(p); });
-            p.addEventListener("keydown", function (e) {
-                var d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
-                if (d) {
-                    e.preventDefault();
-                    var n = providers[(i + d + providers.length) % providers.length];
-                    providers.forEach(function (q) { q.tabIndex = q === n ? 0 : -1; });
-                    n.focus();
-                } else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); providerNote(p); }
-            });
+        // Other providers: listed and honest, never a fake form. Each row is focusable and
+        // says why it is unavailable.
+        document.querySelectorAll("#more-providers .pref").forEach(function (p) {
+            function explain() {
+                $("provider-note").textContent = p.dataset.planned;
+                Proto.announce(p.dataset.planned);
+            }
+            p.addEventListener("click", explain);
+            p.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); explain(); } });
         });
-        $("add-profile").addEventListener("click", function () {
-            $("provider-note").textContent = "More than one profile is planned for a later version.";
-            Proto.announce($("provider-note").textContent);
+        $("more-toggle").addEventListener("click", function () {
+            var open = $("more-providers").hidden;
+            $("more-providers").hidden = !open;
+            $("more-toggle").setAttribute("aria-expanded", String(open));
         });
-        $("matrix-toggle").addEventListener("click", function () {
-            var open = $("matrix").hidden;
-            $("matrix").hidden = !open;
-            $("matrix-toggle").setAttribute("aria-expanded", String(open));
-        });
+        $("result-dismiss").addEventListener("click", function () { st.card = null; render(); $("tab-" + st.page).focus(); });
 
         // Sidebar
         PAGES.forEach(function (p, i) {
