@@ -1,0 +1,28 @@
+image:
+  repository: ghcr.io/rickebo/grab
+  tag: ""
+  pullPolicy: IfNotPresent
+
+publicUrl: ""
+existingSecret: ""
+secretKey: token
+
+upload:
+  maxBytes: 1073741824
+  defaultRetention: 168h
+  maxRetention: 2160h
+
+storage:
+  size: 5Gi
+  className: ""
+
+resources:
+  requests:
+    cpu: 20m
+    memory: 32Mi
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  tlsSecret: ""

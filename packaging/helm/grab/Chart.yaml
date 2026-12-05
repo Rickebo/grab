@@ -1,0 +1,9 @@
+apiVersion: v2
+name: grab
+description: Self-hosted upload and share server for grab
+type: application
+version: 0.1.0
+appVersion: 0.1.0
+home: https://github.com/Rickebo/grab
+sources:
+  - https://github.com/Rickebo/grab
