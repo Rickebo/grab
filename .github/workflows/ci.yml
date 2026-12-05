@@ -57,7 +57,8 @@ jobs:
         run: |
           args=()
           if [[ "$RUNNER_OS" == 'Windows' ]]; then
-            args+=("-DCMAKE_TOOLCHAIN_FILE=$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+            vcpkg_root="$(cygpath -m "$VCPKG_INSTALLATION_ROOT")"
+            args+=("-DCMAKE_TOOLCHAIN_FILE=$vcpkg_root/scripts/buildsystems/vcpkg.cmake"
                    "-DVCPKG_TARGET_TRIPLET=x64-windows")
           elif [[ "$RUNNER_OS" == 'macOS' ]]; then
             archive_prefix="$(brew --prefix libarchive)"

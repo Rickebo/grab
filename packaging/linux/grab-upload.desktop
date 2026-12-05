@@ -3,6 +3,7 @@ Type=Service
 MimeType=application/octet-stream;inode/directory;
 Actions=GrabUpload;
 X-KDE-Protocol=file
+X-KDE-Priority=TopLevel
 
 [Desktop Action GrabUpload]
 Name=Upload and copy link
