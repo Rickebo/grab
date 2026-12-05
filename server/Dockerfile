@@ -6,12 +6,13 @@ COPY cmd/ cmd/
 COPY internal/ internal/
 ARG TARGETOS
 ARG TARGETARCH
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /grabd ./cmd/grabd
+RUN mkdir -m 0700 /data && \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /grabd ./cmd/grabd
 
-FROM alpine:3.23
-RUN mkdir /data && chown 65532:65532 /data
-COPY --from=build /grabd /usr/local/bin/grabd
+FROM scratch
+COPY --from=build --chown=65532:65532 /data /data
+COPY --from=build /grabd /grabd
 USER 65532:65532
 EXPOSE 8080
-ENTRYPOINT ["/usr/local/bin/grabd"]
+ENTRYPOINT ["/grabd"]
 CMD ["-data", "/data"]
