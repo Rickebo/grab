@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Service
+MimeType=application/octet-stream;inode/directory;
+Actions=GrabUpload;
+X-KDE-Protocol=file
+
+[Desktop Action GrabUpload]
+Name=Upload and copy link
+Icon=folder-upload
+Exec=grab upload --notify -- %F
