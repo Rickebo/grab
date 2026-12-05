@@ -213,14 +213,17 @@ function handleAnchor(handle) {
 
 // Top-left position for a floating panel of size pw x ph docked to the logical rect `lr`
 // inside a window of winW x winH: below the rect, else above, else inside its bottom edge.
-function dockPosition(lr, pw, ph, winW, winH, gap) {
+// `gap` is the margin to the window edge. `clear` is the distance kept from the rect's edge so
+// that the panel never covers the resize handles (default: gap).
+function dockPosition(lr, pw, ph, winW, winH, gap, clear) {
+    var c = clear === undefined ? gap : clear;
     var x = clampNumber(lr.x + lr.w - pw, gap, Math.max(gap, winW - pw - gap));
     var y;
-    if (lr.y + lr.h + gap + ph <= winH - gap)
-        y = lr.y + lr.h + gap;
-    else if (lr.y - gap - ph >= gap)
-        y = lr.y - gap - ph;
+    if (lr.y + lr.h + c + ph <= winH - gap)
+        y = lr.y + lr.h + c;
+    else if (lr.y - c - ph >= gap)
+        y = lr.y - c - ph;
     else
-        y = Math.max(gap, Math.min(winH - ph - gap, lr.y + lr.h - ph - gap));
+        y = Math.max(gap, Math.min(winH - ph - gap, lr.y + lr.h - ph - c));
     return { x: Math.round(x), y: Math.round(y) };
 }

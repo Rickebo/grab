@@ -130,10 +130,17 @@ Decisions taken where the contract left room. Each is the more conservative read
   ignored, and a second confirm is swallowed until the controller reacts or 2 s pass.
 - **Enter on a focused button activates that button.** Elsewhere Enter is the default action of
   the state: upload, retry, or copy again.
-- **Esc.** While dragging it drops the drag. While uploading it calls `cancel()` and expects the
-  window to stay with the selection kept (`statusKind` back to `idle`). Otherwise it calls
-  `cancel()` and expects C++ to close the window.
+- **Esc.** While dragging it drops the drag. While uploading it calls `cancel()` ("Stop upload")
+  and expects the window to stay with the selection kept (`statusKind` back to `idle`).
+  Otherwise it announces "Screenshot discarded", calls `cancel()` ("Discard") and expects C++
+  to close the window.
 - **Selections under 4 x 4 physical pixels are discarded.**
+- **An upload error locks the selection** until the user chooses Retry, Discard or "Adjust
+  selection". Tab stays inside the error card meanwhile. After "Adjust selection" the error is
+  put aside and Enter uploads the edited selection.
+- **Toolbar on small screens or with large text**: key caps are dropped first, then labels
+  (icons keep their accessible names and get tooltips), then the row wraps. The toolbar sits
+  16 px outside the selection (below, else above, else inside) so it never covers a handle.
 - **Display mode is not editable.** Dragging in Display mode starts a new region selection.
 - **Window mode is always shown disabled** with the reason, unless `capabilities.window` is true.
 - **Success.** With `copied` true QML shows "Link copied" and waits for C++ to close the window.

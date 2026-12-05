@@ -51,6 +51,9 @@ Window {
     property string hintMessage: ""
     property string liveText: ""              // last announcement, mirrored in an accessible text item
     property bool copyRetried: false
+    // After "Adjust selection" on the error card: the error is put aside and the selection is
+    // editable again until the next request.
+    property bool errorDismissed: false
     property real guardUntil: 0
     property string lastState: ""
     property bool wasUploading: false
@@ -75,7 +78,7 @@ Window {
     readonly property string uiState: {
         if (ctlBusy || ctlKind === "uploading")
             return "uploading";
-        if (ctlKind === "error")
+        if (ctlKind === "error" && !errorDismissed)
             return "error";
         if (ctlKind === "success")
             return ctlCopied ? "success" : "successCopyFailed";
@@ -90,7 +93,7 @@ Window {
     readonly property bool hasRect: selPx !== null && (uiState !== "dragging" || selPx.w > 0 || selPx.h > 0)
     readonly property var selLogical: selPx !== null ? SelectionMath.logicalRect(selPx, fit) : SelectionMath.makeRect(0, 0, 0, 0)
     readonly property bool handlesVisible: hasRect && mode === "region"
-                                           && (uiState === "selected" || uiState === "adjusting" || uiState === "error")
+                                           && (uiState === "selected" || uiState === "adjusting")
     readonly property bool panelState: uiState === "uploading" || uiState === "error"
                                        || uiState === "success" || uiState === "successCopyFailed"
     readonly property string readoutText: hasRect ? SelectionMath.readoutText(selPx) : ""
@@ -98,13 +101,13 @@ Window {
         if (hintMessage !== "")
             return hintMessage;
         switch (uiState) {
-        case "initial": return qsTr("Drag to select · D full display · Esc cancel · F1 keys");
+        case "initial": return qsTr("Drag to select · D full display · Esc discards · F1 keys");
         case "dragging": return qsTr("Release to finish · Shift for a square · Esc cancels the drag");
-        case "selected": return qsTr("Enter uploads · Arrows move · Tab reaches the handles · Esc cancel");
+        case "selected": return qsTr("Enter uploads · Arrows move · Tab reaches the handles · Esc discards");
         case "adjusting": return qsTr("Release to finish · Esc cancels the change");
-        case "display": return qsTr("Enter uploads the whole display · R region · Esc cancel");
-        case "uploading": return qsTr("Esc cancels the upload");
-        case "error": return qsTr("Enter retries · Esc closes and discards this screenshot");
+        case "display": return qsTr("Enter uploads the whole display · R region · Esc discards");
+        case "uploading": return qsTr("Esc stops the upload");
+        case "error": return qsTr("Enter retries · Esc discards this screenshot");
         case "successCopyFailed": return qsTr("Enter tries the copy again · Esc closes");
         }
         return "";
@@ -121,7 +124,8 @@ Window {
     }
 
     function canEdit(): bool {
-        return !pending && uiState !== "uploading" && uiState !== "success" && uiState !== "successCopyFailed";
+        return !pending && uiState !== "uploading" && uiState !== "error" && uiState !== "success"
+                && uiState !== "successCopyFailed";
     }
 
     // ---- announcements and hints
@@ -257,10 +261,20 @@ Window {
         focusSelection();
     }
 
+    // Esc and the Discard / Stop upload buttons. Core decides what cancel() means: while
+    // uploading it stops the upload and keeps the window, otherwise it closes the window.
     function cancel() {
         if (guarded())
             return;
+        if (uiState !== "uploading")
+            say(uiState === "success" || uiState === "successCopyFailed" ? qsTr("Closed") : qsTr("Screenshot discarded"));
         controller.cancel();
+    }
+
+    function adjustAfterError() {
+        errorDismissed = true;
+        focusSelection();
+        say(qsTr("Adjust the selection, then press Enter to upload."));
     }
 
     function toggleHelp(open: bool) {
@@ -330,7 +344,7 @@ Window {
                 copyUrl();
             return;
         }
-        if (uiState === "uploading" || uiState === "success" || uiState === "successCopyFailed" || pending)
+        if (!canEdit())
             return;
 
         var dx = key === Qt.Key_Left ? -1 : (key === Qt.Key_Right ? 1 : 0);
@@ -515,7 +529,10 @@ Window {
             overlay.forceActiveFocus(Qt.OtherFocusReason);
     }
 
+    onModeChanged: hintMessage = ""
+
     onCtlKeyChanged: {
+        errorDismissed = false;
         pending = false;
         pendingTimer.stop();
         // Announce after the controller has finished updating its properties.
@@ -525,13 +542,14 @@ Window {
     onUiStateChanged: {
         var previous = lastState;
         lastState = uiState;
+        hintMessage = "";            // a hint about the previous state would be stale
         if (uiState === "error")
             retryButton.forceActiveFocus(Qt.TabFocusReason);
         else if (uiState === "successCopyFailed")
             copyAgainButton.forceActiveFocus(Qt.TabFocusReason);
         else if (uiState === "uploading" || uiState === "success")
             overlay.forceActiveFocus(Qt.OtherFocusReason);
-        else if (previous === "uploading")
+        else if (previous === "uploading" || previous === "error")
             focusSelection();
         if (uiState !== "successCopyFailed")
             copyRetried = false;
@@ -693,6 +711,8 @@ Window {
                 width: root.selLogical.w
                 height: root.selLogical.h
                 visible: root.hasRect
+                // While a status card is shown, Tab stays inside the card.
+                enabled: !root.panelState
                 activeFocusOnTab: true
 
                 Accessible.role: Accessible.Graphic
@@ -879,7 +899,7 @@ Window {
                 id: dock
                 objectName: "dock"
                 readonly property var position: root.hasRect && root.uiState !== "dragging"
-                    ? SelectionMath.dockPosition(root.selLogical, width, height, overlay.width, overlay.height, 8)
+                    ? SelectionMath.dockPosition(root.selLogical, width, height, overlay.width, overlay.height, 8, 16)
                     : ({ x: Math.round((overlay.width - width) / 2), y: 16 })
                 x: position.x
                 y: position.y
@@ -896,8 +916,29 @@ Window {
                     id: toolbar
                     objectName: "toolbar"
                     visible: !root.panelState
-                    width: toolbarRow.implicitWidth + 2 * Theme.s2
-                    height: toolbarRow.implicitHeight + 2 * Theme.s2
+                    // Collapse steps when the row does not fit (large text, small screens):
+                    // 0 = labels and key caps, 1 = labels, 2 = icons only. If icons alone are
+                    // still too wide the Flow wraps to a second row.
+                    property int level: 0
+                    property real fullWidth: 0       // natural width measured at level 0
+                    property real labelWidth: 0      // natural width measured at level 1
+                    readonly property real avail: Math.max(Theme.controlHeight, overlay.width - 16 - 2 * Theme.s2)
+                    readonly property real natural: modeGroup.width + uploadButton.width + cancelButton.width
+                                                    + helpButton.width + 3 * toolbarRow.spacing
+
+                    function relevel() {
+                        if (level === 0)
+                            fullWidth = natural;
+                        else if (level === 1)
+                            labelWidth = natural;
+                        level = fullWidth <= avail ? 0 : (labelWidth === 0 || labelWidth <= avail ? 1 : 2);
+                    }
+
+                    onNaturalChanged: Qt.callLater(toolbar.relevel)
+                    onAvailChanged: Qt.callLater(toolbar.relevel)
+
+                    width: toolbarRow.width + 2 * Theme.s2
+                    height: toolbarRow.height + 2 * Theme.s2
                     radius: Theme.radiusCard
                     color: Theme.snipPanel
                     border.width: 1
@@ -906,12 +947,15 @@ Window {
                     Accessible.role: Accessible.ToolBar
                     Accessible.name: qsTr("Capture actions")
 
-                    Row {
+                    Flow {
                         id: toolbarRow
-                        anchors.centerIn: parent
+                        x: Theme.s2
+                        y: Theme.s2
+                        width: Math.min(toolbar.natural, toolbar.avail)
                         spacing: Theme.s2
 
                         Rectangle {
+                            id: modeGroup
                             width: modeRow.implicitWidth + 2
                             height: modeRow.implicitHeight + 2
                             radius: Theme.radiusControl + 1
@@ -927,6 +971,8 @@ Window {
                                 GButton {
                                     id: modeRegion
                                     objectName: "modeRegion"
+                                    showKeyHint: toolbar.level === 0
+                                    iconOnly: toolbar.level === 2
                                     onImage: true
                                     variant: "ghost"
                                     iconName: "region"
@@ -941,6 +987,8 @@ Window {
                                 GButton {
                                     id: modeDisplay
                                     objectName: "modeDisplay"
+                                    showKeyHint: toolbar.level === 0
+                                    iconOnly: toolbar.level === 2
                                     onImage: true
                                     variant: "ghost"
                                     iconName: "monitor"
@@ -958,6 +1006,8 @@ Window {
                                 GButton {
                                     id: modeWindow
                                     objectName: "modeWindow"
+                                    showKeyHint: toolbar.level === 0
+                                    iconOnly: toolbar.level === 2
                                     onImage: true
                                     variant: "ghost"
                                     iconName: "window"
@@ -975,6 +1025,8 @@ Window {
                         GButton {
                             id: uploadButton
                             objectName: "uploadButton"
+                            showKeyHint: toolbar.level === 0
+                            iconOnly: toolbar.level === 2
                             onImage: true
                             variant: "primary"
                             iconName: "upload"
@@ -989,11 +1041,14 @@ Window {
                         GButton {
                             id: cancelButton
                             objectName: "cancelButton"
+                            showKeyHint: toolbar.level === 0
+                            iconOnly: toolbar.level === 2
                             onImage: true
                             variant: "ghost"
-                            text: qsTr("Cancel")
+                            iconName: "close"
+                            text: qsTr("Discard")
                             keyHint: qsTr("Esc")
-                            description: qsTr("Close without uploading.")
+                            description: qsTr("Closes without uploading. The screenshot is discarded.")
                             onActivated: root.cancel()
                         }
 
@@ -1061,7 +1116,7 @@ Window {
                                 id: abortButton
                                 objectName: "abortButton"
                                 onImage: true
-                                text: qsTr("Cancel upload")
+                                text: qsTr("Stop upload")
                                 keyHint: qsTr("Esc")
                                 description: qsTr("Stops the upload and keeps your selection.")
                                 onActivated: root.cancel()
@@ -1092,7 +1147,7 @@ Window {
                             Layout.fillWidth: true
                             color: Theme.snipText
                             text: root.ctlStatus
-                            wrapMode: Text.WrapAnywhere
+                            wrapMode: Text.Wrap
                             Accessible.role: Accessible.AlertMessage
                         }
 
@@ -1101,30 +1156,15 @@ Window {
                             Layout.fillWidth: true
                             kind: "caption"
                             color: Theme.snipTextMuted
-                            text: qsTr("Retry keeps your selection. If this keeps happening, check the server address and token in grab Settings.")
+                            text: qsTr("If the server address or token changed, run \"grab settings\" and fix it there. Otherwise choose Retry; your selection is kept.")
                         }
 
-                        RowLayout {
+                        // Wraps to a second row when the three buttons do not fit.
+                        Flow {
                             visible: root.uiState === "error"
+                            Layout.fillWidth: true
+                            layoutDirection: Qt.RightToLeft
                             spacing: Theme.s2
-
-                            GText {
-                                Layout.fillWidth: true
-                                kind: "caption"
-                                color: Theme.snipTextMuted
-                                text: qsTr("Closing discards this screenshot.")
-                            }
-
-                            GButton {
-                                id: errorCancelButton
-                                objectName: "errorCancelButton"
-                                onImage: true
-                                variant: "ghost"
-                                text: qsTr("Cancel")
-                                keyHint: qsTr("Esc")
-                                description: qsTr("Closes and discards this screenshot.")
-                                onActivated: root.cancel()
-                            }
 
                             GButton {
                                 id: retryButton
@@ -1137,6 +1177,27 @@ Window {
                                 softDisabled: root.pending
                                 description: qsTr("Uploads the same selection again.")
                                 onActivated: root.confirmNow()
+                            }
+
+                            GButton {
+                                id: adjustButton
+                                objectName: "adjustButton"
+                                onImage: true
+                                iconName: "region"
+                                text: qsTr("Adjust selection")
+                                description: qsTr("Puts this message aside so that you can change the selection, then upload again.")
+                                onActivated: root.adjustAfterError()
+                            }
+
+                            GButton {
+                                id: errorCancelButton
+                                objectName: "errorCancelButton"
+                                onImage: true
+                                variant: "ghost"
+                                text: qsTr("Discard")
+                                keyHint: qsTr("Esc")
+                                description: qsTr("Closes and discards this screenshot.")
+                                onActivated: root.cancel()
                             }
                         }
 

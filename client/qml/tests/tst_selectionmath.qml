@@ -215,5 +215,9 @@ TestCase {
         compare(above.y, 442);
         var inside = SelectionMath.dockPosition(SelectionMath.makeRect(0, 0, 1000, 800), 300, 50, 1000, 800, 8);
         verify(inside.y + 50 <= 800 && inside.x + 300 <= 1000);
+        // With a handle clearance the panel keeps that distance from the edge it docks to.
+        compare(SelectionMath.dockPosition(SelectionMath.makeRect(100, 100, 400, 200), 300, 50, 1000, 800, 8, 16).y, 316);
+        compare(SelectionMath.dockPosition(SelectionMath.makeRect(100, 500, 400, 290), 300, 50, 1000, 800, 8, 16).y, 434);
+        compare(SelectionMath.dockPosition(SelectionMath.makeRect(0, 0, 1000, 800), 300, 50, 1000, 800, 8, 16).y, 734);
     }
 }

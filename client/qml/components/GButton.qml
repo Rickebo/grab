@@ -17,6 +17,10 @@ Button {
     property bool busy: false
     property bool selected: false           // segment buttons
     property bool onImage: false            // snip overlay palette
+    property bool showKeyHint: true         // toolbars hide key caps when space is short
+    property bool iconOnly: false           // hide the label (needs iconName); the name stays for assistive technology
+
+    readonly property bool labelShown: text !== "" && !(iconOnly && iconName !== "")
 
     signal activated()
     signal refused(string reason)
@@ -41,8 +45,8 @@ Button {
 
     implicitHeight: Theme.controlHeight
     implicitWidth: Math.max(Theme.controlHeight, implicitContentWidth + leftPadding + rightPadding)
-    leftPadding: text === "" ? 0 : Theme.s3
-    rightPadding: text === "" ? 0 : Theme.s3
+    leftPadding: labelShown ? Theme.s3 : 0
+    rightPadding: labelShown ? Theme.s3 : 0
     topPadding: 0
     bottomPadding: 0
     focusPolicy: Qt.StrongFocus
@@ -58,9 +62,9 @@ Button {
     Accessible.name: text !== "" ? text : tip
     Accessible.description: softDisabled && disabledReason !== "" ? disabledReason : description
 
-    ToolTip.visible: tip !== "" && hovered
+    ToolTip.visible: ToolTip.text !== "" && hovered
     ToolTip.delay: 600
-    ToolTip.text: tip
+    ToolTip.text: tip !== "" ? tip : (labelShown ? "" : text)
 
     contentItem: Item {
         implicitWidth: row.implicitWidth
@@ -107,7 +111,7 @@ Button {
             }
 
             Text {
-                visible: control.text !== ""
+                visible: control.labelShown
                 anchors.verticalCenter: parent.verticalCenter
                 text: control.text
                 font: control.font
@@ -116,15 +120,15 @@ Button {
             }
 
             Rectangle {
-                visible: control.keyHint !== ""
+                visible: control.keyHint !== "" && control.showKeyHint && control.labelShown
                 anchors.verticalCenter: parent.verticalCenter
                 width: hint.implicitWidth + Theme.s2
                 height: hint.implicitHeight + 2
                 radius: 4
                 color: "transparent"
                 border.width: 1
-                border.color: control.fg
-                opacity: 0.75
+                // Only the outline is softened; the key name keeps the full text contrast.
+                border.color: Qt.rgba(control.fg.r, control.fg.g, control.fg.b, 0.6)
 
                 Text {
                     id: hint

@@ -1481,7 +1481,7 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     visible: text !== ""
                     text: root.cardStatus
-                    wrapMode: Text.WrapAnywhere
+                    wrapMode: Text.Wrap
                 }
 
                 GText {
