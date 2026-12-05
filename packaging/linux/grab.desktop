@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=grab
+Comment=Configure screenshot and file uploads
+Exec=grab settings
+Icon=folder-upload
+Categories=Utility;
+Terminal=false

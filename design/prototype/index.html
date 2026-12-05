@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>grab UI prototype</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<!-- Icon sprite: own drawings, 16 px grid, stroke 1.5 -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-check" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8"/></symbol>
+    <symbol id="i-warning" viewBox="0 0 16 16"><path d="M8 2.2l6.3 11.3H1.7z"/><path d="M8 6.5v3.2M8 11.6v.4"/></symbol>
+    <symbol id="i-error" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2"/><path d="M5.7 5.7l4.6 4.6M10.3 5.7l-4.6 4.6"/></symbol>
+    <symbol id="i-info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2"/><path d="M8 7.2v4M8 4.6v.4"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5V3A1.5 1.5 0 0 0 9 1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h.5" transform="translate(1 1)"/></symbol>
+    <symbol id="i-open" viewBox="0 0 16 16"><path d="M9 2.5h4.5V7M13.2 2.8L7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 16 16"><path d="M2 4.5h7M12.5 4.5H14M2 11.5h1.5M7 11.5h7"/><circle cx="10.7" cy="4.5" r="1.8"/><circle cx="5.3" cy="11.5" r="1.8"/></symbol>
+    <symbol id="i-close" viewBox="0 0 16 16"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></symbol>
+    <symbol id="i-retry" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13.2 2.2v3h-3"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 16 16"><path d="M1.8 12.5v-9h4.4l1.5 1.8h6.5v7.2z"/></symbol>
+    <symbol id="i-archive" viewBox="0 0 16 16"><rect x="1.8" y="2.5" width="12.4" height="3.2" rx=".8"/><path d="M2.8 5.7v7.8h10.4V5.7M6.3 8.4h3.4"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 16 16"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 16 16"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><path d="M2.5 13.5l11-11"/></symbol>
+    <symbol id="i-region" viewBox="0 0 16 16"><path d="M2 5V2.5h2.5M11.5 2.5H14V5M14 11v2.5h-2.5M4.5 13.5H2V11"/><path d="M7 2.5h2M7 13.5h2M2 7v2M14 7v2"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 16 16"><rect x="1.8" y="2.5" width="12.4" height="8.5" rx="1"/><path d="M5.5 13.8h5M8 11v2.8"/></symbol>
+    <symbol id="i-window" viewBox="0 0 16 16"><rect x="1.8" y="2.5" width="12.4" height="11" rx="1.2"/><path d="M1.8 5.8h12.4"/></symbol>
+    <symbol id="i-link" viewBox="0 0 16 16"><path d="M6.8 9.2a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8"/><path d="M9.2 6.8a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2"/><path d="M8 4.5V8l2.4 1.6"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="6.8" rx="1.2"/><path d="M5.2 7V5a2.8 2.8 0 0 1 5.6 0v2"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 16 16"><path d="M8 10.5V2.5M4.8 5.5L8 2.3l3.2 3.2M2.5 10.5v2a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-2"/></symbol>
+    <symbol id="i-size" viewBox="0 0 16 16"><path d="M2.5 13.5v-11M2.5 13.5h11M5.5 10.5l6-6M8.5 4.5h3v3"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 16 16"><rect x="1.5" y="4" width="13" height="8.5" rx="1.2"/><path d="M4 6.8h.5M6.5 6.8H7M9 6.8h.5M11.5 6.8h.5M5 9.8h6"/></symbol>
+  </defs>
+</svg>
+
+<!-- Prototype chrome (not part of grab) -->
+<header class="proto-bar" id="proto-bar" data-testid="proto-bar">
+  <a class="proto-brand" href="#launcher" data-testid="nav-launcher"><strong>grab</strong> UI prototype</a>
+  <nav aria-label="Prototype surfaces">
+    <a href="#snip" data-testid="nav-snip">Snip overlay</a>
+    <a href="#settings" data-testid="nav-settings">Settings</a>
+    <a href="#folder" data-testid="nav-folder">Folder upload</a>
+  </nav>
+  <span class="proto-bar-spacer"></span>
+  <button type="button" class="proto-btn" id="theme-toggle" data-testid="theme-toggle" aria-label="Theme: follow system">Theme: system</button>
+  <button type="button" class="proto-btn" id="dev-toggle" data-testid="dev-toggle" aria-expanded="true" aria-controls="dev-drawer">Prototype controls</button>
+</header>
+
+<div class="proto-layout">
+<main id="app">
+
+<!-- ============ Launcher ============ -->
+<section id="view-launcher" class="view view-pad" data-testid="view-launcher" aria-labelledby="launcher-h" hidden>
+  <div class="launcher">
+    <h1 id="launcher-h" class="t-heading">grab UI prototype</h1>
+    <p class="muted">An interactive design prototype of grab's two windows and the command-line results. Nothing here uploads anything: every outcome comes from the <em>Prototype controls</em> panel or a <code>?scenario=</code> link.</p>
+
+    <div class="launcher-grid">
+      <a class="launch-card" href="#snip" data-testid="open-snip">
+        <svg class="icon icon-lg"><use href="#i-region"/></svg>
+        <span class="t-title">Snip overlay</span>
+        <span class="muted">What <code>grab snip</code> shows: select a region or the display on a frozen frame, then upload.</span>
+      </a>
+      <a class="launch-card" href="#settings" data-testid="open-settings">
+        <svg class="icon icon-lg"><use href="#i-settings"/></svg>
+        <span class="t-title">Settings</span>
+        <span class="muted">Server, token, retention, archive format and shortcut setup.</span>
+      </a>
+      <a class="launch-card" href="#folder" data-testid="open-folder">
+        <svg class="icon icon-lg"><use href="#i-folder"/></svg>
+        <span class="t-title">Folder upload</span>
+        <span class="muted">Simulated terminal and notification for <code>grab upload</code> and the file manager action.</span>
+      </a>
+    </div>
+
+    <h2 class="t-title">Test stories</h2>
+    <ul class="story-list">
+      <li><a href="?scenario=success#snip" data-testid="story-us1">US-1 Keyboard-driven snip</a> <span class="muted">scenario <code>success</code></span></li>
+      <li><a href="?scenario=errorThenSuccess#snip" data-testid="story-us2a">US-2 Retry after failure</a> <span class="muted">scenario <code>errorThenSuccess</code></span>, then <a href="?scenario=slow#snip" data-testid="story-us2b">abort a slow upload</a> <span class="muted"><code>slow</code></span></li>
+      <li><a href="?scenario=notConfigured#settings" data-testid="story-us3">US-3 Server, retention and shortcut</a> <span class="muted">scenario <code>notConfigured</code></span></li>
+      <li><a href="?scenario=success#settings" data-testid="story-us4">US-4 Archive format and link retrieval</a> <span class="muted">Settings, then Folder upload</span></li>
+      <li><a href="?scenario=copyFailed#snip" data-testid="story-copyfailed">Copy failed</a>, <a href="?scenario=uploadError#snip" data-testid="story-uploaderror">upload error</a>, <a href="?scenario=authError#settings" data-testid="story-autherror">bad token</a>, <a href="?scenario=tlsError#settings" data-testid="story-tlserror">TLS failure</a></li>
+    </ul>
+    <p class="muted t-caption">Keyboard: every surface works without a pointer. Press <kbd>F6</kbd> to move focus between the product UI and the prototype controls.</p>
+  </div>
+</section>
+
+<!-- ============ Snip ============ -->
+<section id="view-snip" class="view" data-testid="view-snip" aria-label="Snip overlay" hidden>
+  <div class="snip-stage" id="snip-stage">
+    <div id="snip" class="snip" role="application" aria-label="grab screenshot selection" aria-describedby="snip-hint"
+         tabindex="0" data-testid="snip-overlay" data-state="closed" hidden>
+      <canvas id="snip-frame" class="snip-frame" aria-hidden="true"></canvas>
+      <div class="snip-scrim" id="scrim-full"></div>
+      <div class="snip-scrim" id="scrim-t"></div><div class="snip-scrim" id="scrim-b"></div>
+      <div class="snip-scrim" id="scrim-l"></div><div class="snip-scrim" id="scrim-r"></div>
+
+      <div id="snip-sel" class="snip-sel" role="group" aria-label="Selection" aria-describedby="snip-readout" tabindex="-1" data-testid="snip-selection" hidden>
+        <button type="button" class="snip-handle" data-handle="nw" data-testid="handle-nw" aria-label="Top-left corner handle" tabindex="-1"></button>
+        <button type="button" class="snip-handle" data-handle="n" data-testid="handle-n" aria-label="Top edge handle" tabindex="-1"></button>
+        <button type="button" class="snip-handle" data-handle="ne" data-testid="handle-ne" aria-label="Top-right corner handle" tabindex="-1"></button>
+        <button type="button" class="snip-handle" data-handle="e" data-testid="handle-e" aria-label="Right edge handle" tabindex="-1"></button>
+        <button type="button" class="snip-handle" data-handle="se" data-testid="handle-se" aria-label="Bottom-right corner handle" tabindex="-1"></button>
+        <button type="button" class="snip-handle" data-handle="s" data-testid="handle-s" aria-label="Bottom edge handle" tabindex="-1"></button>
+        <button type="button" class="snip-handle" data-handle="sw" data-testid="handle-sw" aria-label="Bottom-left corner handle" tabindex="-1"></button>
+        <button type="button" class="snip-handle" data-handle="w" data-testid="handle-w" aria-label="Left edge handle" tabindex="-1"></button>
+      </div>
+
+      <div id="snip-readout" class="pill snip-readout mono" data-testid="snip-readout" hidden></div>
+
+      <div id="snip-magnifier" class="snip-magnifier" data-testid="snip-magnifier" aria-hidden="true" hidden>
+        <canvas id="snip-mag-canvas" width="120" height="120"></canvas>
+        <span class="mono" id="snip-mag-coords"></span>
+      </div>
+
+      <div id="snip-dock" class="snip-dock">
+        <div id="snip-toolbar" class="snip-toolbar" role="toolbar" aria-label="Capture actions" data-testid="snip-toolbar">
+          <div class="seg" role="group" aria-label="Capture mode">
+            <button type="button" class="seg-btn" id="mode-region" data-testid="mode-region" aria-label="Region" aria-pressed="true" tabindex="-1" title="Region (R)"><svg class="icon"><use href="#i-region"/></svg><span class="lbl">Region</span></button>
+            <button type="button" class="seg-btn" id="mode-display" data-testid="mode-display" aria-label="Display" aria-pressed="false" tabindex="-1" title="Display (D)"><svg class="icon"><use href="#i-monitor"/></svg><span class="lbl">Display</span></button>
+            <button type="button" class="seg-btn" id="mode-window" data-testid="mode-window" aria-label="Window" aria-pressed="false" aria-disabled="true" aria-describedby="mode-window-reason" tabindex="-1"><svg class="icon"><use href="#i-window"/></svg><span class="lbl">Window</span><span class="badge cap">Unavailable</span></button>
+          </div>
+          <span id="mode-window-reason" class="sr-only"></span>
+          <button type="button" class="btn btn-primary" id="snip-upload" data-testid="snip-upload" aria-label="Upload" title="Upload (Enter)" tabindex="-1"><svg class="icon"><use href="#i-upload"/></svg><span class="lbl">Upload</span><kbd class="cap">Enter</kbd></button>
+          <button type="button" class="btn btn-ghost" id="snip-cancel" data-testid="snip-cancel" aria-label="Discard" aria-describedby="snip-cancel-d" title="Discard (Esc)" tabindex="-1"><svg class="icon"><use href="#i-close"/></svg><span class="lbl">Discard</span><kbd class="cap">Esc</kbd></button>
+          <span id="snip-cancel-d" class="sr-only">Closes without uploading. The screenshot is discarded.</span>
+          <button type="button" class="btn btn-ghost btn-icon" id="snip-help-btn" data-testid="snip-help-button" aria-label="Keyboard help" title="Keyboard help (F1)" tabindex="-1"><svg class="icon"><use href="#i-keyboard"/></svg></button>
+        </div>
+
+        <div id="snip-panel" class="snip-panel" data-testid="snip-panel" hidden>
+          <!-- uploading -->
+          <div id="panel-uploading" class="panel-row" data-testid="snip-uploading" hidden>
+            <div class="panel-main">
+              <div class="panel-title" id="upload-label" data-testid="snip-upload-label">Uploading…</div>
+              <div class="progress" id="upload-progress" data-testid="snip-progress" role="progressbar" aria-labelledby="upload-label" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" id="upload-bar"></div></div>
+            </div>
+            <button type="button" class="btn" id="snip-abort" data-testid="snip-abort" tabindex="-1">Stop upload<kbd>Esc</kbd></button>
+          </div>
+          <!-- error -->
+          <div id="panel-error" class="panel-col" role="alert" data-testid="snip-error" hidden>
+            <div class="panel-head"><svg class="icon icon-danger"><use href="#i-error"/></svg><span class="panel-title">Upload failed</span></div>
+            <p class="status-text" id="snip-error-status" data-testid="snip-error-status"></p>
+            <p class="muted t-caption" data-testid="snip-error-help">If the server address or token changed, run <code>grab settings</code> and fix it there. Otherwise choose Retry; your selection is kept.</p>
+            <p class="muted t-caption" id="snip-lock-note" data-testid="snip-lock-note">Selection kept. Choose Adjust selection to change it.</p>
+            <div class="panel-actions panel-actions-start" id="snip-error-actions" data-testid="snip-error-actions">
+              <button type="button" class="btn btn-primary" id="snip-retry" data-testid="snip-retry" tabindex="-1"><svg class="icon"><use href="#i-retry"/></svg>Retry<kbd>Enter</kbd></button>
+              <button type="button" class="btn" id="snip-adjust" data-testid="snip-adjust" tabindex="-1" aria-describedby="snip-adjust-d"><svg class="icon"><use href="#i-region"/></svg>Adjust selection</button>
+              <button type="button" class="btn btn-ghost" id="snip-error-cancel" data-testid="snip-error-cancel" tabindex="-1">Discard<kbd>Esc</kbd></button>
+              <span id="snip-adjust-d" class="sr-only">Puts this message aside so that you can change the selection, then upload again.</span>
+            </div>
+          </div>
+          <!-- success, copied -->
+          <div id="panel-success" class="panel-row" data-testid="snip-success" hidden>
+            <svg class="icon icon-lg icon-success"><use href="#i-check"/></svg>
+            <div class="panel-main">
+              <div class="panel-title">Link copied</div>
+              <div class="mono url-elide" id="snip-success-url" data-testid="snip-success-url"></div>
+            </div>
+          </div>
+          <!-- success, copy failed -->
+          <div id="panel-copyfailed" class="panel-col" data-testid="snip-copyfailed" hidden>
+            <div class="panel-head"><svg class="icon icon-warning"><use href="#i-warning"/></svg><span class="panel-title" id="copyfailed-title" data-testid="snip-copyfailed-title">Copy failed — copy manually</span></div>
+            <p class="muted t-caption" id="copyfailed-detail" data-testid="snip-copyfailed-detail">The upload finished, but grab couldn't put the link on the clipboard. Select the link and press Ctrl+C, or try again.</p>
+            <input class="mono url-field" id="snip-result-url" data-testid="snip-result-url" type="text" readonly aria-label="Share link" tabindex="-1">
+            <div class="panel-actions">
+              <span class="grow"></span>
+              <button type="button" class="btn btn-ghost" id="snip-close" data-testid="snip-close" tabindex="-1">Close<kbd>Esc</kbd></button>
+              <button type="button" class="btn btn-primary" id="snip-copy" data-testid="snip-copy" tabindex="-1"><svg class="icon"><use href="#i-copy"/></svg><span id="snip-copy-label">Copy again</span><kbd>Enter</kbd></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="snip-hint" class="pill snip-hint" data-testid="snip-hint"></div>
+
+      <div id="snip-help" class="snip-help" role="dialog" aria-modal="true" aria-labelledby="snip-help-h" data-testid="snip-help" tabindex="-1" hidden>
+        <h2 id="snip-help-h" class="t-title">Keys</h2>
+        <dl class="keys">
+          <dt><kbd>Enter</kbd></dt><dd>Upload the selection (the only way to upload, with the Upload button)</dd>
+          <dt><kbd>Esc</kbd></dt><dd>Cancel the drag, cancel the upload, or close</dd>
+          <dt><kbd>Arrows</kbd></dt><dd>Create a selection, then move it by 1 pixel</dd>
+          <dt><kbd>Shift</kbd>+<kbd>Arrows</kbd></dt><dd>Move by 10 pixels</dd>
+          <dt><kbd>Ctrl</kbd>+<kbd>Arrows</kbd></dt><dd>Resize from the bottom-right corner (with Shift: 10 pixels)</dd>
+          <dt><kbd>Tab</kbd></dt><dd>Selection, its 8 handles, then the toolbar. Arrows move a focused handle.</dd>
+          <dt><kbd>D</kbd> or <kbd>Ctrl</kbd>+<kbd>A</kbd></dt><dd>Whole display</dd>
+          <dt><kbd>R</kbd></dt><dd>Region</dd>
+          <dt><kbd>W</kbd></dt><dd>Window (not available yet)</dd>
+          <dt><kbd>M</kbd></dt><dd>Magnifier on or off</dd>
+          <dt><kbd>Ctrl</kbd>+<kbd>C</kbd></dt><dd>Copy the link after an upload</dd>
+          <dt>Right-click</dt><dd>Clear the selection, or close when there is none</dd>
+          <dt><kbd>F1</kbd> or <kbd>?</kbd></dt><dd>Show or hide this list</dd>
+        </dl>
+        <button type="button" class="btn" id="snip-help-close" data-testid="snip-help-close">Close<kbd>Esc</kbd></button>
+      </div>
+
+      <div class="sr-only" id="snip-live" role="status" aria-live="polite" data-testid="snip-live"></div>
+    </div>
+
+    <div id="snip-closed" class="closed-card" data-testid="snip-closed" hidden>
+      <p class="muted t-caption">Prototype note: the overlay closed, as the real window would.</p>
+      <h2 class="t-title" id="snip-closed-title" data-testid="snip-closed-title"></h2>
+      <p id="snip-closed-detail" class="mono" data-testid="snip-closed-detail"></p>
+      <div class="row">
+        <button type="button" class="btn btn-primary" id="snip-reopen" data-testid="snip-reopen">Run <code>grab snip</code> again</button>
+        <a class="btn" href="#launcher">Back to launcher</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ Settings ============ -->
+<section id="view-settings" class="view view-center" data-testid="view-settings" aria-label="Settings window" hidden>
+  <div id="settings-window" class="window" role="group" aria-label="grab Settings" data-testid="settings-window" data-platform="kde">
+    <div class="window-titlebar" data-testid="settings-titlebar">
+      <span class="window-title" aria-hidden="true">grab Settings</span>
+      <button type="button" class="window-close" id="settings-close" data-testid="settings-close" aria-label="Close window" title="Close window"><svg class="icon"><use href="#i-close"/></svg></button>
+    </div>
+
+    <div class="window-body">
+      <div class="sidebar" role="tablist" tabindex="-1" aria-orientation="vertical" aria-label="Settings pages" data-testid="settings-sidebar">
+        <button type="button" role="tab" class="side-item" id="tab-upload" data-page="upload" data-testid="tab-upload" aria-selected="true" aria-controls="page-upload"><svg class="icon"><use href="#i-upload"/></svg><span>Upload</span><span class="dirty-dot" hidden><span class="sr-only">, unsaved changes</span></span></button>
+        <button type="button" role="tab" class="side-item" id="tab-files" data-page="files" data-testid="tab-files" aria-selected="false" aria-controls="page-files" tabindex="-1"><svg class="icon"><use href="#i-archive"/></svg><span>Files &amp; archives</span><span class="dirty-dot" hidden><span class="sr-only">, unsaved changes</span></span></button>
+        <button type="button" role="tab" class="side-item" id="tab-capture" data-page="capture" data-testid="tab-capture" aria-selected="false" aria-controls="page-capture" tabindex="-1"><svg class="icon"><use href="#i-region"/></svg><span>Capture</span><span class="dirty-dot" hidden></span></button>
+        <button type="button" role="tab" class="side-item" id="tab-shortcut" data-page="shortcut" data-testid="tab-shortcut" aria-selected="false" aria-controls="page-shortcut" tabindex="-1"><svg class="icon"><use href="#i-keyboard"/></svg><span>Shortcut</span><span class="dirty-dot" hidden></span></button>
+      </div>
+
+      <div class="pages" id="settings-pages" data-testid="settings-pages">
+
+        <div id="result-card" class="card result-card" data-testid="result-card" hidden>
+          <div class="panel-head"><svg class="icon" id="result-icon"><use href="#i-check"/></svg><span class="panel-title" id="result-title" data-testid="result-title"></span><span class="badge" id="result-stale" data-testid="result-stale" hidden>Settings changed since last test</span><span class="grow"></span><button type="button" class="btn btn-ghost btn-icon btn-small" id="result-dismiss" data-testid="result-dismiss" aria-label="Dismiss this message" title="Dismiss"><svg class="icon"><use href="#i-close"/></svg></button></div>
+          <p class="status-text" id="result-status" data-testid="result-status"></p>
+          <dl class="info-rows" id="result-rows" data-testid="result-rows"></dl>
+          <p class="muted t-caption" id="result-help" data-testid="result-help" hidden>Check that the address is right and the server is running, that the token is current, and for HTTPS with your own certificate authority, that its CA certificate is installed in your system's trust store (grab has no option to skip certificate checks).</p>
+        </div>
+
+        <!-- Upload page -->
+        <div id="page-upload" class="page" role="tabpanel" aria-labelledby="tab-upload" data-testid="page-upload">
+          <h1 class="t-heading">Upload</h1>
+
+          <div class="banner banner-info" id="setup-banner" data-testid="setup-banner" hidden>
+            <svg class="icon"><use href="#i-info"/></svg>
+            <span>Set up your server to start uploading. You need its address and an access token.</span>
+          </div>
+          <div class="banner banner-info" id="next-shortcut" data-testid="next-shortcut" hidden>
+            <svg class="icon"><use href="#i-keyboard"/></svg>
+            <span>Next: set a shortcut so one key starts a capture. <button type="button" class="link" id="next-shortcut-link" data-testid="next-shortcut-link">Open the Shortcut page</button></span>
+          </div>
+
+          <div class="form-row">
+            <div class="label-row"><span class="label" id="provider-label">Uploads go to</span></div>
+            <div class="row profile-row" role="group" aria-label="Uploads go to: Home server, HTTP(S) grab server, live" data-testid="provider-http">
+              <span class="profile-name" data-testid="profile-name"><svg class="icon"><use href="#i-link"/></svg>Home server</span>
+              <span class="muted">HTTP(S) grab server</span>
+              <span class="grow"></span>
+              <span class="badge badge-ok">Live</span>
+            </div>
+          </div>
+
+          <div class="form-row" id="row-url">
+            <div class="label-row"><label class="label" for="server-url"><u>S</u>erver URL</label></div>
+            <input type="text" class="field mono" id="server-url" data-testid="server-url" accesskey="s" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" placeholder="https://grab.example.lan" aria-describedby="server-url-help server-url-msg">
+            <p class="help" id="server-url-help">The address of your grab server. https:// is added if you leave it out.</p>
+            <div id="server-url-msg" data-testid="server-url-msg"></div>
+          </div>
+
+          <div class="form-row" id="row-token">
+            <div class="label-row"><label class="label" for="token"><u>A</u>ccess token</label></div>
+            <div class="row row-wrap">
+              <input type="password" class="field mono grow" id="token" data-testid="token" accesskey="a" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="token-help token-msg">
+              <button type="button" class="btn" id="token-reveal" data-testid="token-reveal" aria-pressed="false"><svg class="icon"><use href="#i-eye"/></svg><span id="token-reveal-label">Show</span></button>
+              <button type="button" class="btn" id="token-paste" data-testid="token-paste">Paste</button>
+            </div>
+            <p class="help" id="token-help">Stored in grab's config file, readable only by your user account. To create one, run <code>openssl rand -hex 32</code> and set the same value as <code>GRAB_TOKEN</code> on the server.</p>
+            <div id="token-msg" data-testid="token-msg"></div>
+          </div>
+
+          <div class="form-row" id="row-retention">
+            <div class="label-row"><label class="label" for="retention"><u>R</u>etention</label></div>
+            <div class="chips" role="radiogroup" aria-label="Retention presets" data-testid="retention-chips">
+              <label class="chip"><input type="radio" name="ret-chip" value="0" data-testid="chip-0"><span>Server default</span></label>
+              <label class="chip"><input type="radio" name="ret-chip" value="1" data-testid="chip-1"><span>1 day</span></label>
+              <label class="chip"><input type="radio" name="ret-chip" value="7" data-testid="chip-7"><span>7 days</span></label>
+              <label class="chip"><input type="radio" name="ret-chip" value="30" data-testid="chip-30"><span>30 days</span></label>
+              <label class="chip"><input type="radio" name="ret-chip" value="90" data-testid="chip-90"><span>90 days</span></label>
+            </div>
+            <div class="row row-wrap spin-row">
+              <div class="spin">
+                <input type="text" class="field mono" id="retention" data-testid="retention" accesskey="r" role="spinbutton" aria-label="Retention" inputmode="numeric" autocomplete="off" aria-valuemin="0" aria-describedby="retention-sentence retention-note retention-fixed">
+                <button type="button" class="spin-btn" id="retention-down" data-testid="retention-down" aria-label="Fewer days" tabindex="-1">−</button>
+                <button type="button" class="spin-btn" id="retention-up" data-testid="retention-up" aria-label="More days" tabindex="-1">+</button>
+              </div>
+              <span class="muted" id="retention-unit">days (0 = server default)</span>
+            </div>
+            <p class="sentence" id="retention-sentence" data-testid="retention-sentence"></p>
+            <p class="msg msg-info" id="retention-note" data-testid="retention-note" hidden></p>
+            <p class="help" id="retention-fixed" data-testid="retention-fixed">grab never deletes files on the server; the server removes expired uploads. Changing this affects new uploads only.</p>
+          </div>
+
+          <div class="form-row">
+            <div class="label-row"><span class="label" id="caps-label">What this server supports</span></div>
+            <ul class="caps" aria-labelledby="caps-label" data-testid="cap-strip">
+              <li data-testid="cap-link"><svg class="icon icon-success"><use href="#i-link"/></svg><span><strong>Share link</strong><br><span class="muted">From the server</span></span></li>
+              <li data-testid="cap-retention"><svg class="icon icon-success"><use href="#i-clock"/></svg><span><strong>Server-side retention</strong><br><span class="muted">Set above</span></span></li>
+              <li data-testid="cap-size"><svg class="icon"><use href="#i-size"/></svg><span><strong>Max file size</strong><br><span class="muted" id="cap-size-text" data-testid="cap-size-text"></span></span></li>
+              <li data-testid="cap-folder"><svg class="icon icon-success"><use href="#i-archive"/></svg><span><strong>Folder upload</strong><br><span class="muted" id="cap-folder-text"></span></span></li>
+              <li data-testid="cap-encryption"><svg class="icon" id="cap-enc-icon"><use href="#i-lock"/></svg><span><strong>Encryption</strong><br><span class="muted" id="cap-enc-text" data-testid="cap-enc-text"></span></span></li>
+            </ul>
+          </div>
+
+          <div class="form-row">
+            <button type="button" class="btn btn-ghost disclosure" id="more-toggle" data-testid="more-providers-toggle" aria-expanded="false" aria-controls="more-providers"><svg class="icon"><use href="#i-info"/></svg><span>More providers: S3, FTP, FTPS, SFTP (coming later)</span></button>
+            <div id="more-providers" data-testid="more-providers" hidden>
+              <ul class="pref-list" data-testid="provider-list">
+                <li class="pref" tabindex="0" role="group" aria-disabled="true" data-planned="S3 isn't available yet. It is planned for a later version." data-testid="provider-s3" aria-label="S3. Unavailable. S3 isn't available yet. It is planned for a later version."><span><strong>S3</strong></span><span class="badge">Coming later</span></li>
+                <li class="pref" tabindex="0" role="group" aria-disabled="true" data-planned="FTP isn't available yet. It is planned for a later version." data-testid="provider-ftp" aria-label="FTP. Unavailable. FTP isn't available yet. It is planned for a later version."><span><strong>FTP</strong></span><span class="badge">Coming later</span></li>
+                <li class="pref" tabindex="0" role="group" aria-disabled="true" data-planned="FTPS isn't available yet. It is planned for a later version." data-testid="provider-ftps" aria-label="FTPS. Unavailable. FTPS isn't available yet. It is planned for a later version."><span><strong>FTPS</strong></span><span class="badge">Coming later</span></li>
+                <li class="pref" tabindex="0" role="group" aria-disabled="true" data-planned="SFTP isn't available yet. It is planned for a later version." data-testid="provider-sftp" aria-label="SFTP. Unavailable. SFTP isn't available yet. It is planned for a later version."><span><strong>SFTP</strong></span><span class="badge">Coming later</span></li>
+                <li class="pref" tabindex="0" role="group" aria-disabled="true" data-planned="More than one profile is planned for a later version." data-testid="add-profile" aria-label="Add profile: One profile, Home server, is available today. Unavailable. More than one profile is planned for a later version."><span><strong>Add profile</strong><br><span class="muted">One profile, "Home server", is available today.</span></span><span class="badge">Coming later</span></li>
+              </ul>
+              <p class="help" id="provider-note" data-testid="provider-note"></p>
+              <div class="label-row"><span class="label" id="matrix-label">What each provider supports</span></div>
+              <div id="matrix" class="matrix-wrap" data-testid="capability-matrix" tabindex="0" role="group" aria-labelledby="matrix-label">
+                <table class="matrix">
+                  <caption class="sr-only">What each provider supports</caption>
+                  <thead><tr><th scope="col">Capability</th><th scope="col">HTTP(S) grab server</th><th scope="col">S3</th><th scope="col">FTP</th><th scope="col">FTPS</th><th scope="col">SFTP</th></tr></thead>
+                  <tbody>
+                    <tr><th scope="row">In this version</th><td>Live</td><td>Coming later</td><td>Coming later</td><td>Coming later</td><td>Coming later</td></tr>
+                    <tr><th scope="row">Sign-in</th><td>Access token</td><td>Access key and secret</td><td>User and password</td><td>User and password</td><td>Password or key file</td></tr>
+                    <tr><th scope="row">Encrypted connection</th><td>Yes with https, no with http</td><td>Yes</td><td>No</td><td>Yes</td><td>Yes</td></tr>
+                    <tr><th scope="row">Share link</th><td>Made by the server</td><td>Needs a public address</td><td>Needs a public address</td><td>Needs a public address</td><td>Needs a public address</td></tr>
+                    <tr><th scope="row">Expiry set in grab</th><td>Yes</td><td>No, set it on the bucket</td><td>No</td><td>No</td><td>No</td></tr>
+                    <tr><th scope="row">grab deletes expired files</th><td>Never</td><td>Never</td><td>Never</td><td>Never</td><td>Never</td></tr>
+                    <tr><th scope="row">Largest upload</th><td>Shown after Test connection</td><td>5 GB per file</td><td>Set by the server</td><td>Set by the server</td><td>Set by the server</td></tr>
+                    <tr><th scope="row">Folders</th><td>One archive (ZIP or tar.zst)</td><td>One archive</td><td>One archive</td><td>One archive</td><td>One archive</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Files & archives page -->
+        <div id="page-files" class="page" role="tabpanel" aria-labelledby="tab-files" data-testid="page-files" hidden>
+          <h1 class="t-heading">Files &amp; archives</h1>
+          <div class="form-row">
+            <div class="label-row"><span class="label" id="archive-label">Folder archive format</span></div>
+            <p class="help" id="archive-help" data-testid="archive-help">A folder is packed into one archive before it is uploaded. TAR.ZST is a compressed archive commonly supported on Linux. ZIP is easier to open across platforms.</p>
+            <div class="radio-cards" role="radiogroup" aria-labelledby="archive-label" aria-describedby="archive-help archive-scope">
+              <label class="radio-card"><input type="radio" name="archive" value="zip" id="archive-zip" data-testid="archive-zip" aria-describedby="archive-zip-d"><span class="radio-card-body"><strong>ZIP</strong> <span class="badge">Default</span><br><span class="muted" id="archive-zip-d">Easier to open across platforms.</span></span></label>
+              <label class="radio-card"><input type="radio" name="archive" value="tar.zst" id="archive-tarzst" data-testid="archive-tarzst" aria-describedby="archive-tarzst-d"><span class="radio-card-body"><strong>TAR.ZST</strong><br><span class="muted" id="archive-tarzst-d">A compressed archive commonly supported on Linux.</span></span></label>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="label-row"><span class="label">Example</span></div>
+            <p class="preview"><svg class="icon"><use href="#i-folder"/></svg><span class="mono">my-folder</span><span class="muted">uploads as</span><svg class="icon"><use href="#i-archive"/></svg><span class="mono" id="archive-preview" data-testid="archive-preview">my-folder.zip</span></p>
+            <p class="help" id="archive-scope" data-testid="archive-scope">Single files upload as they are. Applies to folders uploaded from the CLI or Dolphin, from the next upload on.</p>
+          </div>
+        </div>
+
+        <!-- Capture page -->
+        <div id="page-capture" class="page" role="tabpanel" aria-labelledby="tab-capture" data-testid="page-capture" hidden>
+          <h1 class="t-heading">Capture</h1>
+          <div class="card">
+            <p data-testid="capture-rule"><svg class="icon icon-success"><use href="#i-check"/></svg>grab uploads only when you press Enter or Upload. A single click or releasing the mouse never uploads.</p>
+            <p data-testid="capture-modes"><svg class="icon"><use href="#i-info"/></svg>Available: Region, Display. Window capture: not available yet.</p>
+          </div>
+          <h2 class="t-title">Preferences</h2>
+          <p class="help">These options are planned. Today the behavior is fixed as shown.</p>
+          <ul class="pref-list" data-testid="capture-prefs">
+            <li class="pref" tabindex="0" role="group" aria-disabled="true" data-testid="pref-default-mode" aria-label="Default mode: Region. Unavailable, coming later."><span><strong>Default mode</strong><br><span class="muted">Region</span></span><span class="badge">Coming later</span></li>
+            <li class="pref" tabindex="0" role="group" aria-disabled="true" data-testid="pref-double-click" aria-label="Double-click to confirm: Off. Unavailable, coming later."><span><strong>Double-click to confirm</strong><br><span class="muted">Off</span></span><span class="badge">Coming later</span></li>
+            <li class="pref" tabindex="0" role="group" aria-disabled="true" data-testid="pref-magnifier" aria-label="Show magnifier: On, toggle with M while capturing. Unavailable, coming later."><span><strong>Show magnifier</strong><br><span class="muted">On (toggle with M while capturing)</span></span><span class="badge">Coming later</span></li>
+          </ul>
+        </div>
+
+        <!-- Shortcut page -->
+        <div id="page-shortcut" class="page" role="tabpanel" aria-labelledby="tab-shortcut" data-testid="page-shortcut" hidden>
+          <h1 class="t-heading">Shortcut</h1>
+          <p id="shortcut-intro" data-testid="shortcut-intro"></p>
+          <ol class="steps" id="shortcut-steps" data-testid="shortcut-steps">
+            <li>Open <strong>System Settings</strong>, go to <strong>Keyboard → Shortcuts</strong>, and choose <strong>Add New → Command or Script</strong>.</li>
+            <li>Paste the command below into the command box and add it.</li>
+            <li>Select the new entry, choose <strong>Add custom shortcut</strong>, and press the key you want, for example <kbd>Print Screen</kbd>.</li>
+          </ol>
+          <div class="form-row">
+            <div class="label-row"><label class="label" for="shortcut-command">Command</label></div>
+            <div class="row">
+              <input type="text" class="field mono grow" id="shortcut-command" data-testid="shortcut-command" readonly>
+              <button type="button" class="btn" id="shortcut-copy" data-testid="shortcut-copy"><svg class="icon"><use href="#i-copy"/></svg><span id="shortcut-copy-label">Copy</span></button>
+            </div>
+          </div>
+          <div class="banner banner-warn" id="shortcut-spectacle" data-testid="shortcut-spectacle">
+            <svg class="icon"><use href="#i-warning"/></svg>
+            <span>Print Screen is used by Spectacle on a fresh install; change that entry first.</span>
+          </div>
+          <p class="help" data-testid="shortcut-detect"><svg class="icon"><use href="#i-info"/></svg> grab can't detect whether the shortcut is set.</p>
+          <ul class="pref-list">
+            <li class="pref" tabindex="0" role="group" aria-disabled="true" data-testid="pref-recorder" id="pref-recorder"><span><strong>Record a shortcut in grab</strong><br><span class="muted" id="pref-recorder-why">On KDE, shortcuts are set in System Settings.</span></span><span class="badge">Coming later</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="window-footer" data-testid="settings-footer">
+      <div class="footer-status" id="settings-status" role="status" aria-live="polite" data-testid="settings-status"></div>
+      <button type="button" class="link" id="test-now" data-testid="test-now" hidden>Test now</button>
+      <button type="button" class="btn" id="btn-test" data-testid="btn-test" aria-describedby="btn-test-why"><span id="btn-test-label">Test connection</span></button>
+      <button type="button" class="btn" id="btn-revert" data-testid="btn-revert">Revert</button>
+      <button type="button" class="btn btn-primary" id="btn-save" data-testid="btn-save" aria-describedby="btn-save-why"><span id="btn-save-label">Save</span></button>
+      <span class="sr-only" id="btn-test-why"></span><span class="sr-only" id="btn-save-why"></span>
+    </div>
+
+    <div class="modal-backdrop" id="close-guard" data-testid="close-guard" hidden>
+      <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="close-guard-h" aria-describedby="close-guard-d">
+        <h2 class="t-title" id="close-guard-h">Save your changes?</h2>
+        <p id="close-guard-d" data-testid="close-guard-text">You have unsaved changes. Closing without saving discards them.</p>
+        <div class="panel-actions">
+          <button type="button" class="btn btn-ghost" id="guard-cancel" data-testid="guard-cancel">Cancel</button>
+          <span class="grow"></span>
+          <button type="button" class="btn" id="guard-discard" data-testid="guard-discard">Discard</button>
+          <button type="button" class="btn btn-primary" id="guard-save" data-testid="guard-save">Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="settings-closed" class="closed-card" data-testid="settings-closed" hidden>
+    <p class="muted t-caption">Prototype note: the Settings window closed.</p>
+    <h2 class="t-title" id="settings-closed-title" data-testid="settings-closed-title">Settings closed</h2>
+    <div class="row">
+      <button type="button" class="btn btn-primary" id="settings-reopen" data-testid="settings-reopen">Open Settings again</button>
+      <a class="btn" href="#folder">Go to Folder upload</a>
+      <a class="btn" href="#launcher">Back to launcher</a>
+    </div>
+  </div>
+</section>
+
+<!-- ============ Folder upload (CLI / file manager simulation) ============ -->
+<section id="view-folder" class="view view-pad" data-testid="view-folder" aria-labelledby="folder-h" hidden>
+  <div class="folder">
+    <h1 id="folder-h" class="t-heading">Folder upload</h1>
+    <p class="muted">grab shows no window for these uploads. The link is printed to the terminal, copied to the clipboard when possible, and shown in a desktop notification. This page simulates both.</p>
+    <p class="banner banner-info" data-testid="folder-config"><svg class="icon"><use href="#i-archive"/></svg><span>Saved archive format: <strong class="mono" id="folder-format" data-testid="folder-format">zip</strong>. Change it in <a href="#settings">Settings → Files &amp; archives</a>.</span></p>
+
+    <div class="row wrap">
+      <button type="button" class="btn btn-primary" id="run-cli" data-testid="run-cli">Run <code>grab upload ~/my-folder</code></button>
+      <button type="button" class="btn" id="run-dolphin" data-testid="run-dolphin"><span id="run-dolphin-label">Dolphin: right-click my-folder → Upload with grab</span></button>
+      <button type="button" class="btn" id="run-snip-cli" data-testid="run-snip-cli">Run <code>grab snip</code></button>
+      <button type="button" class="btn btn-ghost" id="folder-clear" data-testid="folder-clear">Clear</button>
+    </div>
+    <p class="help" id="folder-status" data-testid="folder-status" role="status"></p>
+
+    <div class="folder-grid">
+      <div>
+        <h2 class="t-title">Terminal</h2>
+        <div class="terminal mono" id="terminal" data-testid="terminal" role="log" aria-label="Simulated terminal" tabindex="0"></div>
+        <p class="help" id="terminal-none" data-testid="terminal-none" hidden>Started from the file manager: there is no terminal. The notification is the only result.</p>
+        <p class="help">Only the link is written to standard output, so <code>grab upload dir | wl-copy</code> and scripts work. Progress and errors go to standard error.</p>
+      </div>
+      <div>
+        <h2 class="t-title" id="notif-h">Notifications</h2>
+        <div class="notifications" id="notifications" data-testid="notifications" role="log" aria-labelledby="notif-h" aria-live="polite"></div>
+        <p class="help" id="notif-help">Plasma keeps notifications in its history, so the link can be copied later.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<!-- ============ Prototype controls (not part of grab) ============ -->
+<aside id="dev-drawer" class="dev-drawer" data-testid="dev-drawer" aria-label="Prototype controls">
+  <h2 class="t-title">Prototype controls</h2>
+  <p class="muted t-caption">Not part of grab. These choose what the mock controller answers.</p>
+
+  <label class="dev-field">Scenario preset
+    <select id="scn-preset" data-testid="scn-preset">
+      <option value="">(custom)</option>
+      <option>success</option><option>slow</option><option>uploadError</option><option>errorThenSuccess</option>
+      <option>authError</option><option>copyFailed</option><option>notConfigured</option><option>capWindowOff</option><option>tlsError</option>
+    </select>
+  </label>
+  <label class="dev-field">Upload outcome
+    <select id="scn-upload" data-testid="scn-upload">
+      <option value="success">Success, link copied</option>
+      <option value="copyFailed">Success, copy failed (Copy again works)</option>
+      <option value="copyFailedAlways">Success, copy keeps failing</option>
+      <option value="serverError">Server error (500)</option>
+      <option value="networkError">Network error</option>
+      <option value="authError">Token rejected (401)</option>
+      <option value="errorThenSuccess">Error first, then success</option>
+      <option value="slow">Slow upload (with progress)</option>
+      <option value="slowIndeterminate">Slow upload (no progress)</option>
+    </select>
+  </label>
+  <label class="dev-field">Test connection
+    <select id="scn-test" data-testid="scn-test">
+      <option value="ok">Success with server info</option>
+      <option value="okNoInfo">Success, no server info</option>
+      <option value="auth">401 token rejected</option>
+      <option value="tls">TLS failure (self-signed)</option>
+      <option value="network">Network error</option>
+      <option value="slow">Slow (20 s)</option>
+    </select>
+  </label>
+  <label class="dev-field">Save
+    <select id="scn-save" data-testid="scn-save">
+      <option value="ok">Success</option>
+      <option value="error">Fails (permission denied)</option>
+    </select>
+  </label>
+  <label class="dev-field">Platform
+    <select id="scn-platform" data-testid="scn-platform">
+      <option value="kde">Linux, KDE Plasma</option>
+      <option value="windows">Windows (planned)</option>
+      <option value="macos">macOS (planned)</option>
+    </select>
+  </label>
+  <label class="dev-field">Display scale factor
+    <select id="scn-dpr" data-testid="scn-dpr">
+      <option value="1">1 (100%)</option><option value="1.25">1.25 (125%)</option><option value="1.5">1.5 (150%)</option><option value="2">2 (200%)</option>
+    </select>
+  </label>
+  <label class="dev-check"><input type="checkbox" id="scn-letterbox" data-testid="scn-letterbox"> Letterboxed frame (4:3 frame in this window)</label>
+  <p class="muted t-caption mono" id="scn-frame-info" data-testid="scn-frame-info"></p>
+
+  <div class="dev-field">Stored config (mock)
+    <div class="row wrap">
+      <button type="button" class="proto-btn" id="cfg-configured" data-testid="cfg-configured">Configured</button>
+      <button type="button" class="proto-btn" id="cfg-empty" data-testid="cfg-empty">Empty (first run)</button>
+    </div>
+    <span class="muted t-caption mono" id="cfg-readout" data-testid="cfg-readout"></span>
+  </div>
+
+  <label class="dev-field">Text size
+    <select id="scn-scale" data-testid="scn-scale"><option value="1">100%</option><option value="2">200%</option></select>
+  </label>
+  <label class="dev-check"><input type="checkbox" id="scn-motion" data-testid="scn-motion"> Reduce motion</label>
+
+  <div class="dev-field">Simulated clipboard
+    <output class="mono dev-out" id="sim-clipboard" data-testid="sim-clipboard">(empty)</output>
+    <div class="row wrap">
+      <button type="button" class="proto-btn" id="clip-token" data-testid="clip-token">Put sample token on clipboard</button>
+    </div>
+  </div>
+
+  <div class="dev-field">Controller call log <button type="button" class="proto-btn" id="log-clear" data-testid="log-clear">Clear</button>
+    <ol class="dev-log mono" id="call-log" data-testid="call-log" aria-label="Controller call log"></ol>
+  </div>
+  <div class="dev-field">Announcements (screen reader)
+    <ol class="dev-log" id="announce-log" data-testid="announce-log" aria-label="Announcement log"></ol>
+  </div>
+</aside>
+</div>
+
+<script src="js/selection-math.js"></script>
+<script src="js/form-logic.js"></script>
+<script src="js/proto.js"></script>
+<script src="js/fixture.js"></script>
+<script src="js/snip.js"></script>
+<script src="js/settings.js"></script>
+<script src="js/folder.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

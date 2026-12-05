@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        default: "0.1.0"
+      package:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Desktop (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            grab: build/grab
+            grabd: build/grabd
+          - os: macos-15
+            grab: build/grab
+            grabd: build/grabd
+          - os: windows-2025
+            grab: build/Release/grab.exe
+            grabd: build/grabd.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.10.3"
+          cache: true
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libarchive-dev libgl1-mesa-dev libxkbcommon-dev libxcb-cursor0
+      - name: Install macOS dependencies
+        if: runner.os == 'macOS'
+        run: brew install libarchive
+      - name: Install Windows dependencies
+        if: runner.os == 'Windows'
+        run: vcpkg install "libarchive[core,zstd]:x64-windows"
+      - name: Configure
+        shell: bash
+        env:
+          GRAB_VERSION: ${{ inputs.version || '0.1.0' }}
+        run: |
+          args=()
+          if [[ "$RUNNER_OS" == 'Windows' ]]; then
+            vcpkg_root="$(cygpath -m "$VCPKG_INSTALLATION_ROOT")"
+            args+=("-DCMAKE_TOOLCHAIN_FILE=$vcpkg_root/scripts/buildsystems/vcpkg.cmake"
+                   "-DVCPKG_TARGET_TRIPLET=x64-windows")
+          elif [[ "$RUNNER_OS" == 'macOS' ]]; then
+            archive_prefix="$(brew --prefix libarchive)"
+            args+=("-DLibArchive_INCLUDE_DIR=$archive_prefix/include"
+                   "-DLibArchive_LIBRARY=$archive_prefix/lib/libarchive.dylib")
+          fi
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+            -DGRAB_BUILD_VERSION="$GRAB_VERSION" "${args[@]}"
+      - name: Build and verify the desktop UI
+        shell: bash
+        run: |
+          cmake --build build --config Release --parallel
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error
+      - name: Test upload and directory archive against the Go server
+        shell: bash
+        env:
+          GRAB_BIN: ${{ matrix.grab }}
+          GRABD_BIN: ${{ matrix.grabd }}
+        run: |
+          (cd server && go test ./... && go vet ./... && go build -o "../$GRABD_BIN" ./cmd/grabd)
+          python3 tests/upload_smoke.py --grab "$GRAB_BIN" --grabd "$GRABD_BIN"
+      - name: Package Linux desktop
+        if: runner.os == 'Linux' && inputs.package
+        env:
+          GRAB_VERSION: ${{ inputs.version }}
+        run: |
+          cmake --install build --prefix "$PWD/package"
+          cp README.md LICENSE package
+          LD_LIBRARY_PATH="$QT_ROOT_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" package/bin/grab --version
+          mkdir -p dist
+          tar -czf "dist/grab-$GRAB_VERSION-linux-x86_64.tar.gz" -C package .
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux' && inputs.package
+        with:
+          name: grab-desktop-linux
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  packaging:
+    name: Server packaging
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: azure/setup-helm@v4
+      - run: helm lint packaging/helm/grab --set publicUrl=https://grab.example --set existingSecret=grab-token
+      - run: docker build -t grab-test server
