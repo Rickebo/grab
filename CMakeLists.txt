@@ -13,11 +13,6 @@ find_package(LibArchive REQUIRED)
 
 qt_standard_project_setup(REQUIRES 6.8)
 
-option(GRAB_BUNDLE_QT "Deploy Qt and other desktop runtime dependencies" OFF)
-if(GRAB_BUNDLE_QT AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    set(CMAKE_INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
-endif()
-
 add_library(grab-core STATIC
     client/core/archive.cpp
     client/core/config.cpp
@@ -64,10 +59,6 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/client/qml/SettingsWindow.qml"
     endforeach()
     qt_add_qml_module(grab-desktop URI Grab QML_FILES ${grab_qml_files})
     install(TARGETS grab-desktop RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-    if(GRAB_BUNDLE_QT AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        qt_generate_deploy_qml_app_script(TARGET grab-desktop OUTPUT_SCRIPT qt_deploy_script NO_TRANSLATIONS)
-        install(SCRIPT "${qt_deploy_script}")
-    endif()
     if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/client/qml/tests")
         find_package(Qt6 6.8 REQUIRED COMPONENTS QuickTest)
         qt_add_executable(grab-qml-tests tests/qml_runner.cpp)

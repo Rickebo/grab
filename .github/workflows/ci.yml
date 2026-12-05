@@ -43,7 +43,7 @@ jobs:
           cache: true
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libarchive-dev libgl1-mesa-dev libxkbcommon-dev libxcb-cursor0 patchelf
+        run: sudo apt-get update && sudo apt-get install -y libarchive-dev libgl1-mesa-dev libxkbcommon-dev libxcb-cursor0
       - name: Install macOS dependencies
         if: runner.os == 'macOS'
         run: brew install libarchive
@@ -54,7 +54,6 @@ jobs:
         shell: bash
         env:
           GRAB_VERSION: ${{ inputs.version || '0.1.0' }}
-          BUNDLE: ${{ runner.os == 'Linux' && inputs.package && 'ON' || 'OFF' }}
         run: |
           args=()
           if [[ "$RUNNER_OS" == 'Windows' ]]; then
@@ -66,7 +65,7 @@ jobs:
                    "-DLibArchive_LIBRARY=$archive_prefix/lib/libarchive.dylib")
           fi
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
-            -DGRAB_BUILD_VERSION="$GRAB_VERSION" -DGRAB_BUNDLE_QT="$BUNDLE" "${args[@]}"
+            -DGRAB_BUILD_VERSION="$GRAB_VERSION" "${args[@]}"
       - name: Build and verify the desktop UI
         shell: bash
         run: |
@@ -87,7 +86,7 @@ jobs:
         run: |
           cmake --install build --prefix "$PWD/package"
           cp README.md LICENSE package
-          package/bin/grab --version
+          LD_LIBRARY_PATH="$QT_ROOT_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" package/bin/grab --version
           mkdir -p dist
           tar -czf "dist/grab-$GRAB_VERSION-linux-x86_64.tar.gz" -C package .
       - uses: actions/upload-artifact@v4

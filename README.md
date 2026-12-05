@@ -26,14 +26,16 @@ from share links.
 ## Run the server
 
 Use a version shown under [Releases](https://github.com/Rickebo/grab/releases).
-Set the token in the environment with your secret management tooling.
+Set the token with your secret management tooling, or generate one for a new server.
 
 ```sh
 export GRAB_PUBLIC_URL=https://grab.example.org
+export GRAB_TOKEN="$(openssl rand -hex 32)"
+GRAB_VERSION=0.1.0
 docker run --rm -p 127.0.0.1:8080:8080 \
   -e GRAB_PUBLIC_URL -e GRAB_TOKEN \
   -v grab-data:/data \
-  ghcr.io/rickebo/grab:<version>
+  ghcr.io/rickebo/grab:"$GRAB_VERSION"
 ```
 
 Set `-retention=168h`, `-max-retention=2160h`, and `-max-upload-bytes` as
@@ -63,8 +65,9 @@ go test ./...
 go build ./cmd/grabd
 ```
 
-The Linux release archive includes the Qt runtime. Add its `bin` directory to
-your PATH. To enable the Dolphin action from an extracted archive, install
+The prebuilt Linux archive uses system Qt 6.10 or later, including Qt Quick
+and the Qt Wayland plugin, plus libarchive. Add the archive's `bin` directory
+to your PATH. To enable the Dolphin action from an extracted archive, install
 `share/kio/servicemenus/grab-upload.desktop` as an executable file in
 `~/.local/share/kio/servicemenus`.
 
@@ -73,3 +76,7 @@ test on Linux, macOS, and Windows. Plasma portal and compositor behavior also
 need a desktop-session test. Use conventional commits. Release-worthy
 changes on `main` trigger the GitHub release and publish matching image and
 Helm chart versions to GHCR.
+
+On some desktop portal versions, capturing a frame also creates a local
+screenshot file in the user's Pictures directory. Only the selected crop is
+sent by a region upload.
