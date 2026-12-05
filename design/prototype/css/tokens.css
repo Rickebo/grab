@@ -1,0 +1,60 @@
+/* grab design tokens (requirements.md section 5.4). The hex values are the fallbacks the QML
+   Theme singleton uses when the system palette is unavailable. */
+:root {
+  color-scheme: light;
+  --bg: #F6F7F9;
+  --surface: #FFFFFF;
+  --surface-alt: #EDEFF2;
+  --text: #1A1C1F;
+  --text-muted: #5A6068;
+  --border: #D5D9DE;
+  --border-strong: #8A9099;
+  --accent: #2563D9;
+  --on-accent: #FFFFFF;
+  --success: #1E7B3A;
+  --danger: #B3261E;
+  --warning: #8A5A00;
+  --scrim: rgba(0, 0, 0, .45);
+  --scrim-busy: rgba(0, 0, 0, .62);
+  --snip-pill: rgba(0, 0, 0, .80);
+  --snip-pill-text: #FFFFFF;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .08), 0 8px 24px rgba(0, 0, 0, .10);
+
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+  --r-control: 6px; --r-card: 10px; --r-handle: 2px;
+
+  --font: system-ui, -apple-system, "Segoe UI", "Noto Sans", "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", "DejaVu Sans Mono", "Liberation Mono", monospace;
+  --fs-caption: max(11px, .86rem);
+  --fs-body: 1rem;
+  --fs-title: 1.25rem;
+  --fs-heading: 1.5rem;
+  --fs-mono: .93rem;
+
+  --t-fast: 120ms; --t-state: 180ms; --t-swap: 240ms;
+  --ease: cubic-bezier(.33, 1, .68, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="auto"] {
+    color-scheme: dark;
+    --bg: #1B1D21; --surface: #24272C; --surface-alt: #2C3036; --text: #E8EAED; --text-muted: #A3A9B1;
+    --border: #3A3F46; --border-strong: #737A85; --accent: #6EA1FF; --on-accent: #0B1A33;
+    --success: #5BC47B; --danger: #FF8A80; --warning: #FFC857;
+    --scrim: rgba(0, 0, 0, .55); --scrim-busy: rgba(0, 0, 0, .70);
+    --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .45);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1B1D21; --surface: #24272C; --surface-alt: #2C3036; --text: #E8EAED; --text-muted: #A3A9B1;
+  --border: #3A3F46; --border-strong: #737A85; --accent: #6EA1FF; --on-accent: #0B1A33;
+  --success: #5BC47B; --danger: #FF8A80; --warning: #FFC857;
+  --scrim: rgba(0, 0, 0, .55); --scrim-busy: rgba(0, 0, 0, .70);
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .45);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --t-fast: 0ms; --t-state: 0ms; --t-swap: 0ms; }
+}
+:root[data-motion="reduce"] { --t-fast: 0ms; --t-state: 0ms; --t-swap: 0ms; }
