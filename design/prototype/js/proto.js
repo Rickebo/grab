@@ -8,7 +8,7 @@ var SelectionMath = {
     HANDLES: HANDLES, fit: fit, toPhysical: toPhysical, toLogical: toLogical, makeRect: makeRect, sameRect: sameRect,
     isValidRect: isValidRect, fullRect: fullRect, defaultRect: defaultRect, rectFromDrag: rectFromDrag,
     moveRect: moveRect, resizeFromBottomRight: resizeFromBottomRight, nudgeHandle: nudgeHandle,
-    dragHandle: dragHandle, confirmArgs: confirmArgs, coreCrop: coreCrop, logicalRect: logicalRect,
+    dragHandle: dragHandle, confirmArgs: confirmArgs, coreCrop: coreCrop, coreCropCover: coreCropCover, logicalRect: logicalRect,
     readoutText: readoutText, positionText: positionText, handleName: handleName, dockPosition: dockPosition
 };
 var FormLogic = {

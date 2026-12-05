@@ -51,7 +51,7 @@ var Snip = (function () {
             }, 100);
         }
         c.confirm = function (x, y, w, h, dw, dh) {
-            var crop = M.coreCrop([x, y, w, h, dw, dh], c.imageWidth, c.imageHeight);
+            var crop = M.coreCropCover([x, y, w, h, dw, dh], c.imageWidth, c.imageHeight);
             Proto.log("snip", "confirm", [x, y, w, h, dw, dh], "→ core crops " + crop.w + "×" + crop.h + " at " + crop.x + "," + crop.y + " px");
             start();
         };

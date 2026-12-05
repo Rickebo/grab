@@ -148,16 +148,31 @@ function dragHandle(r, handle, px, py, imgW, imgH, minPx) {
     return { rect: makeRect(x0, y0, x1 - x0, y1 - y0), handle: vert + horiz };
 }
 
-// Arguments for controller.confirm(): logical coordinates relative to the displayed image,
-// snapped so that core's round(v * imageWidth / displayWidth) returns the physical rect exactly.
+// Arguments for controller.confirm(): logical coordinates relative to the displayed image.
+// Each edge is moved CONFIRM_INSET physical pixels into the selection, so that core recovers
+// the physical rect exactly whether it rounds each value or takes floor(left)/ceil(right),
+// and floating-point noise can never push an edge across a pixel boundary.
+var CONFIRM_INSET = 0.001;
+
 function confirmArgs(r, f) {
-    return [r.x * f.s, r.y * f.s, r.w * f.s, r.h * f.s, f.dw, f.dh];
+    return [(r.x + CONFIRM_INSET) * f.s, (r.y + CONFIRM_INSET) * f.s,
+            (r.w - 2 * CONFIRM_INSET) * f.s, (r.h - 2 * CONFIRM_INSET) * f.s, f.dw, f.dh];
 }
 
-// What core computes from confirm() arguments (used by tests and the prototype call log).
+// What core computes from confirm() arguments when it rounds each value (requirements.md 4.3).
 function coreCrop(args, imgW, imgH) {
     return makeRect(Math.round(args[0] * imgW / args[4]), Math.round(args[1] * imgH / args[5]),
                     Math.round(args[2] * imgW / args[4]), Math.round(args[3] * imgH / args[5]));
+}
+
+// What core computes when it takes the smallest pixel rect covering the selection:
+// floor(left/top), ceil(right/bottom), each clamped to the frame (the current C++ behavior).
+function coreCropCover(args, imgW, imgH) {
+    var x0 = Math.floor(clampNumber(args[0] / args[4], 0, 1) * imgW);
+    var y0 = Math.floor(clampNumber(args[1] / args[5], 0, 1) * imgH);
+    var x1 = Math.ceil(clampNumber((args[0] + args[2]) / args[4], 0, 1) * imgW);
+    var y1 = Math.ceil(clampNumber((args[1] + args[3]) / args[5], 0, 1) * imgH);
+    return makeRect(x0, y0, x1 - x0, y1 - y0);
 }
 
 // The selection in window logical coordinates (for drawing).
