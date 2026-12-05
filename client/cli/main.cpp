@@ -59,6 +59,7 @@ int uploadPaths(const QStringList &paths, bool desktopNotification)
         error = grab::validateConfig(config);
     }
     if (!error.isEmpty()) {
+        error += QStringLiteral(" Open grab settings to configure uploads.");
         QTextStream(stderr) << QStringLiteral("grab: ") << error << Qt::endl;
         if (desktopNotification) {
             grab::showNotification(error);
