@@ -53,6 +53,11 @@ Window {
     property bool copyRetried: false
     property real guardUntil: 0
     property string lastState: ""
+    property bool wasUploading: false
+    property string announcedKey: ""
+    // Tests turn this off so that they never touch the real clipboard; lastCopied still records.
+    property bool useSystemClipboard: true
+    property string lastCopied: ""
     property real lastAnnounce: 0
 
     property string dragKind: ""              // "" | new | move | resize
@@ -142,6 +147,27 @@ Window {
         }
     }
 
+    function announceController() {
+        var uploading = ctlBusy || ctlKind === "uploading";
+        var key = ctlKey + "|" + ctlStatus;
+        if (key === announcedKey)
+            return;
+        announcedKey = key;
+        if (uploading) {
+            if (!wasUploading)
+                say(qsTr("Uploading"));
+        } else if (ctlKind === "error") {
+            say(qsTr("Upload failed. %1").arg(ctlStatus));
+        } else if (ctlKind === "success" && ctlCopied) {
+            say(qsTr("Link copied. %1").arg(resultUrl));
+        } else if (ctlKind === "success") {
+            say(qsTr("Copy failed. Copy the link manually. %1").arg(resultUrl));
+        } else if (wasUploading) {
+            say(ctlStatus !== "" ? ctlStatus : qsTr("Upload canceled."));
+        }
+        wasUploading = uploading;
+    }
+
     // ---- actions
     function confirmNow() {
         if (pending || ctlBusy || guarded())
@@ -196,10 +222,13 @@ Window {
     function copyUrl() {
         if (resultUrl === "")
             return;
-        clipboardHelper.text = resultUrl;
-        clipboardHelper.selectAll();
-        clipboardHelper.copy();
-        clipboardHelper.deselect();
+        lastCopied = resultUrl;
+        if (useSystemClipboard) {
+            clipboardHelper.text = resultUrl;
+            clipboardHelper.selectAll();
+            clipboardHelper.copy();
+            clipboardHelper.deselect();
+        }
         flashHint(qsTr("Copied"));
     }
 
@@ -247,6 +276,11 @@ Window {
             selection.forceActiveFocus(Qt.TabFocusReason);
         else
             overlay.forceActiveFocus(Qt.OtherFocusReason);
+    }
+
+    // The handle item for "nw", "n", ... (tests and pointer focus).
+    function handleItem(name: string): Item {
+        return handleRepeater.itemAt(SelectionMath.HANDLES.indexOf(name));
     }
 
     function focusedHandle(): string {
@@ -381,7 +415,7 @@ Window {
         dragStarted = false;
         dragKind = handle !== "" ? "resize" : (inside ? "move" : "new");
         if (handle !== "")
-            handleRepeater.itemAt(SelectionMath.HANDLES.indexOf(handle)).forceActiveFocus(Qt.MouseFocusReason);
+            handleItem(handle).forceActiveFocus(Qt.MouseFocusReason);
         else if (inside)
             selection.forceActiveFocus(Qt.MouseFocusReason);
         else
@@ -484,16 +518,8 @@ Window {
     onCtlKeyChanged: {
         pending = false;
         pendingTimer.stop();
-        if (ctlBusy || ctlKind === "uploading")
-            say(qsTr("Uploading"));
-        else if (ctlKind === "error")
-            say(qsTr("Upload failed. %1").arg(ctlStatus));
-        else if (ctlKind === "success" && ctlCopied)
-            say(qsTr("Link copied. %1").arg(resultUrl));
-        else if (ctlKind === "success")
-            say(qsTr("Copy failed. Copy the link manually. %1").arg(resultUrl));
-        else if (lastState === "uploading")
-            say(ctlStatus !== "" ? ctlStatus : qsTr("Upload canceled."));
+        // Announce after the controller has finished updating its properties.
+        Qt.callLater(root.announceController);
     }
 
     onUiStateChanged: {
@@ -544,7 +570,6 @@ Window {
         objectName: "overlay"
         anchors.fill: parent
         focus: true
-        activeFocusOnTab: root.uiState === "initial" || root.uiState === "uploading" || root.uiState === "success"
 
         Keys.onPressed: (event) => root.handleKey(event)
 
@@ -650,8 +675,10 @@ Window {
                     root.pointerY = -1;
                 }
                 onDoubleClicked: (mouse) => {
-                    if (root.doubleClickConfirms && mouse.button === Qt.LeftButton && root.uiState === "selected"
-                            && root.insideSelection(mouse.x, mouse.y))
+                    if (!root.doubleClickConfirms || mouse.button !== Qt.LeftButton)
+                        return;
+                    root.releaseDrag();     // the second press may have started a move
+                    if (root.uiState === "selected" && root.insideSelection(mouse.x, mouse.y))
                         root.confirmNow();
                 }
             }
@@ -666,7 +693,7 @@ Window {
                 width: root.selLogical.w
                 height: root.selLogical.h
                 visible: root.hasRect
-                activeFocusOnTab: root.uiState === "selected" || root.uiState === "display" || root.uiState === "error"
+                activeFocusOnTab: true
 
                 Accessible.role: Accessible.Graphic
                 Accessible.name: root.mode === "display" ? qsTr("Whole display selected") : qsTr("Selection")

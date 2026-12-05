@@ -84,6 +84,8 @@ ApplicationWindow {
 
     property string savedNote: ""             // "" | verified | unverified
     property string flashText: ""
+    // An edit after a test replaces the passing "Connection works" with the stale notice at once.
+    onCardStaleChanged: if (cardStale) flashText = ""
     property string flashKind: ""             // "" | ok | error
     readonly property bool unverified: !dirty && savedNote === "unverified" && !(testedOk && testedMatchesDraft)
 
@@ -120,6 +122,11 @@ ApplicationWindow {
     }
 
     property int page: 0
+    // Tests turn this off so that they never touch the real clipboard: Paste then reads
+    // testClipboard, and lastCopied still records what Copy would have written.
+    property bool useSystemClipboard: true
+    property string testClipboard: ""
+    property string lastCopied: ""
     property bool allowClose: false
     property var guardReturnItem: null
     readonly property var pageTitles: [qsTr("Upload"), qsTr("Files & archives"), qsTr("Capture"), qsTr("Shortcut")]
@@ -278,10 +285,13 @@ ApplicationWindow {
     }
 
     function pasteToken() {
-        clipboardHelper.text = "";
-        clipboardHelper.paste();
-        var t = clipboardHelper.text.trim();
-        clipboardHelper.text = "";
+        var t = testClipboard.trim();
+        if (useSystemClipboard) {
+            clipboardHelper.text = "";
+            clipboardHelper.paste();
+            t = clipboardHelper.text.trim();
+            clipboardHelper.text = "";
+        }
         if (t === "") {
             tokenNote = qsTr("The clipboard is empty.");
             return;
@@ -293,10 +303,13 @@ ApplicationWindow {
     }
 
     function copyCommand() {
-        clipboardHelper.text = shortcutCommand;
-        clipboardHelper.selectAll();
-        clipboardHelper.copy();
-        clipboardHelper.text = "";
+        lastCopied = shortcutCommand;
+        if (useSystemClipboard) {
+            clipboardHelper.text = shortcutCommand;
+            clipboardHelper.selectAll();
+            clipboardHelper.copy();
+            clipboardHelper.text = "";
+        }
         copyButton.copied = true;
         copiedTimer.restart();
         say(qsTr("Copied"));
@@ -790,7 +803,6 @@ ApplicationWindow {
                             echoMode: root.revealed ? TextInput.Normal : TextInput.Password
                             inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
                             text: root.draftToken
-                            Accessible.passwordEdit: !root.revealed
                             onTextEdited: {
                                 // Pasting with Ctrl+V lands here: surrounding whitespace is dropped.
                                 var t = text.trim();
@@ -887,7 +899,7 @@ ApplicationWindow {
                                 enabled: !(root.maxKnown && modelData > root.retentionMax)
                                 description: enabled ? "" : qsTr("Server allows at most %1.").arg(FormLogic.daysText(root.retentionMax))
                                 // One tab stop for the group; Left/Right move inside it.
-                                focusPolicy: checked || (!chipFlow.anyChecked && index === 0) ? Qt.StrongFocus : Qt.ClickFocus
+                                focusPolicy: checked || activeFocus || (!chipFlow.anyChecked && index === 0) ? Qt.StrongFocus : Qt.ClickFocus
                                 onChosen: root.setRetention(modelData, true)
                                 Keys.onLeftPressed: chipFlow.move(index, -1)
                                 Keys.onRightPressed: chipFlow.move(index, 1)
@@ -905,8 +917,12 @@ ApplicationWindow {
                         from: 0
                         to: root.retentionMax
                         value: root.draftRetention
-                        textFromValue: function (value, locale) {
-                            return FormLogic.retentionLabel(value, root.activeInfo);
+                        // A new function whenever the server limits change, so the text refreshes.
+                        textFromValue: {
+                            var info = root.activeInfo;
+                            return function (value, locale) {
+                                return FormLogic.retentionLabel(value, info);
+                            };
                         }
                         valueFromText: function (text, locale) {
                             var n = FormLogic.parseRetentionText(text);
@@ -1535,7 +1551,7 @@ ApplicationWindow {
                         color: root.footerKind === "ok" ? Theme.success : (root.footerKind === "error" ? Theme.danger : Theme.textMuted)
                         text: root.footerText
                         Accessible.role: root.footerKind === "error" ? Accessible.AlertMessage : Accessible.StaticText
-                        onTextChanged: root.say(text)
+                        onTextChanged: root.say(statusLabel.text)
                     }
                 }
 

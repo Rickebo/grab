@@ -32,7 +32,7 @@ QtObject {
         saveCount++;
         calls = calls.concat(["save"]);
         if (saveFails) {
-            status = "Could not write the config file: permission denied.";
+            status = "Could not save settings: permission denied.";
             statusKind = "error";
             return;
         }
