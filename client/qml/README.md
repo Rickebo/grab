@@ -66,7 +66,7 @@ directory):
 QT_QPA_PLATFORM=offscreen qmltestrunner -import client/qml -input client/qml/tests
 ```
 
-Expected last line: `Totals: 120 passed, 0 failed, 0 skipped, 0 blacklisted`.
+The CMake build runs the same suite with `ctest --test-dir build -R grab-desktop-ui`.
 
 Environment:
 
@@ -110,43 +110,11 @@ look at it.
 
 ## CMake
 
-Proposed registration (the build files are not part of this directory):
-
-```cmake
-set(grab_qml_dir ${CMAKE_SOURCE_DIR}/client/qml)
-set(grab_qml_files
-    SnipWindow.qml SettingsWindow.qml
-    components/Theme.qml components/GBadge.qml components/GBanner.qml components/GButton.qml
-    components/GCard.qml components/GChip.qml components/GFocusRing.qml components/GIcon.qml
-    components/GProgress.qml components/GRadio.qml components/GSidebar.qml
-    components/GSpinBox.qml components/GText.qml components/GTextField.qml
-    logic/SelectionMath.js logic/FormLogic.js)
-set(grab_qml_paths)
-foreach(file IN LISTS grab_qml_files)
-    set_source_files_properties(${grab_qml_dir}/${file} PROPERTIES QT_RESOURCE_ALIAS ${file})
-    list(APPEND grab_qml_paths ${grab_qml_dir}/${file})
-endforeach()
-set_source_files_properties(${grab_qml_dir}/components/Theme.qml
-    PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
-set_source_files_properties(${grab_qml_dir}/components/qmldir
-    PROPERTIES QT_RESOURCE_ALIAS components/qmldir)
-
-qt_add_qml_module(grab-desktop
-    URI Grab
-    VERSION 1.0
-    QML_FILES ${grab_qml_paths}
-    RESOURCES ${grab_qml_dir}/components/qmldir)
-```
-
-Notes:
-
-- `logic/*.js` must be in `QML_FILES`; the windows import them by relative path.
-- `components/qmldir` must be available next to the components, because the relative
-  `import "components"` finds the `Theme` singleton through it.
-- Do not add the top-level `client/qml/qmldir` as a resource. `qt_add_qml_module` generates its
-  own; the checked-in one exists so that the previews and tests run from the source tree.
-- This snippet has not been built by the QML author. The project's real build integrates the
-  module and is the reference.
+[CMakeLists.txt](../../CMakeLists.txt) registers the `Grab` module with
+`qt_add_qml_module`. The generated module lives under `build/qml`.
+Resource aliases preserve the relative `components` and `logic` imports.
+The checked-in `qmldir` files support previews and tests that load the
+source tree directly.
 
 ## Contract notes
 
