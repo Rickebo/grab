@@ -46,8 +46,9 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/client/qml/SettingsWindow.qml"
     endif()
     qt_add_executable(grab-desktop client/desktop/main.cpp client/desktop/controllers.cpp)
     target_link_libraries(grab-desktop PRIVATE grab-core grab-capture Qt6::Qml Qt6::Quick Qt6::QuickControls2)
-    file(GLOB_RECURSE grab_qml_components CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" client/qml/components/*.qml)
-    set(grab_qml_files client/qml/SettingsWindow.qml client/qml/SnipWindow.qml ${grab_qml_components})
+    file(GLOB_RECURSE grab_qml_support CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
+        client/qml/components/*.qml client/qml/logic/*.js)
+    set(grab_qml_files client/qml/SettingsWindow.qml client/qml/SnipWindow.qml ${grab_qml_support})
     foreach(qml_file IN LISTS grab_qml_files)
         file(RELATIVE_PATH alias "${CMAKE_CURRENT_SOURCE_DIR}/client/qml" "${CMAKE_CURRENT_SOURCE_DIR}/${qml_file}")
         set_source_files_properties("${qml_file}" PROPERTIES QT_RESOURCE_ALIAS "${alias}")

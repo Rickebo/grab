@@ -11,7 +11,8 @@ TAR.ZST for directories and a retention period within the server's limits.
 Leave retention at the server default to use the operator's policy.
 
 - Bind `grab snip` to a custom KDE keyboard shortcut, such as Print Screen.
-  In the overlay, drag a region and press Enter to upload. Escape cancels.
+  In the overlay, drag a region or choose **Display**, then press Enter to
+  upload. Escape cancels.
 - Run `grab upload <path>` from the terminal or choose **Upload and copy link**
   in Dolphin. A directory is archived before upload. The archive includes dotfiles and
   skips symbolic links. The terminal prints share
@@ -23,6 +24,10 @@ The first release uploads to the self-hosted HTTP API. Use HTTPS through your
 reverse proxy for remote access. The server controls expiry. Anyone who has a
 share URL can open its file before it expires. Store the upload token separately
 from share links.
+
+Direct S3, FTP/FTPS and SFTP uploads and capture of individual windows,
+including windows behind others, are planned. The macOS and Windows clients
+build from source and run in CI. The download targets Linux.
 
 ## Run the server
 
