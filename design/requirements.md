@@ -1,8 +1,9 @@
 # grab desktop UI: requirements (v0.1)
 
 Status: consolidated 2026-12-05 from design/discovery/{snip-overlay,settings-profiles,platform-a11y-feedback}.md,
-core.md and Codex's answers (core-replies.md and core-update.md, which are AUTHORITATIVE; core-update.md
-wins where they differ), plus orchestrator decisions.
+core.md and Codex's answers (core-replies.md, core-update.md and core-replies-round2.md, which are
+AUTHORITATIVE; a later file wins where they differ), plus orchestrator decisions. Revised 2026-12-05 for
+the round-2 answers (section 8).
 This file overrides the discovery docs wherever they differ. Audience: the designer (HTML prototype under
 `design/`, shipping QML under `client/qml/`) and phase-3 UX testers.
 
@@ -93,15 +94,18 @@ must never classify or parse errors.
 | `statusKind` | readonly string | `idle` \| `uploading` \| `success` \| `error`. |
 | `progress` | readonly real | 0..1, or `-1` = indeterminate. |
 | `resultUrl` | readonly string | Share URL, set on success. |
-| `copied` | readonly bool | Clipboard copy succeeded (best-effort). |
+| `copied` | readonly bool | The platform clipboard helper (wl-copy, xclip, clip.exe, pbcopy) succeeded. On Wayland the content survives grab exiting, so "Link copied" is accurate. |
 | `capabilities` | readonly QVariantMap | `{region:true, fullDisplay:true, activeWindow:false, windowPick:false, coveredWindows:false}`. |
 | `confirm(x, y, w, h, dispW, dispH)` | invokable | Selection in logical coords relative to the rendered image origin (letterbox offset removed) plus displayed image size. Only on explicit action. |
 | `confirmFull()` | invokable | Upload the whole frame of this snip session. |
-| `cancel()` | invokable | Idle (incl. error and copy-failed success): dismiss overlay. Busy: abort the HTTP request, keep the window and selection. |
+| `cancel()` | invokable | Idle (incl. error and copy-failed success): dismiss overlay. Busy: abort the HTTP request, keep the window and selection; core then reports `statusKind == "idle"` with `status == "Upload canceled."`. |
+| `retryCopy()` | invokable | Copy-failed success state only: try the clipboard copy again; `copied` becomes true on success. QML still feature-detects it. |
 
 Lifecycle agreed: overlay stays open during upload. On success QML shows the success state; core
 auto-closes (~1.5 s) **only when `copied == true`**; when `copied == false` the window stays open with the
-URL and a Copy button until the user dismisses it (`cancel()`). On failure the window stays open with the
+URL (selectable for manual copy), a **Copy again** button (`retryCopy()`) and **Close** until the user
+dismisses it (`cancel()`). `grab snip` without a configured server never shows the overlay: the CLI
+shows a notification ending in "Open grab settings to configure uploads." and exits before capturing. On failure the window stays open with the
 selection preserved for Retry. Esc/Cancel during upload aborts and leaves the selection; a second Esc
 dismisses.
 One window, one monitor in v0.1. Crop math (logical to source) is platform-independent.
@@ -120,13 +124,16 @@ code"), not controller members: `minSelectionPx: 4`, `doubleClickConfirms: false
 | `retentionDays` | writable int | `0` = server default. |
 | `status` | readonly string | Actionable text for the last test/save; display verbatim. |
 | `statusKind` | readonly string | `idle` \| `testing` \| `success` \| `error`. |
-| `busy` | readonly bool | Test (or save) in progress. |
-| `serverInfo` | readonly QVariantMap | After a successful test: `maxRetentionDays`, `defaultRetentionDays`, `maxUploadBytes` (each may be missing). No server version. |
+| `busy` | readonly bool | Connection test in progress. Only `testConnection()` is asynchronous; `save()` never sets it. |
+| `serverInfo` | readonly QVariantMap | After a successful test: `maxRetentionDays`, `defaultRetentionDays`, `maxUploadBytes` (each may be missing). No server version. Cleared when a test starts and empty after a failed test. It is not cleared when the inputs change: QML remembers which draft values were tested and treats it as stale otherwise. |
 | `shortcutCommand` | readonly string | `"grab snip"`. |
 | `testConnection()` | invokable | Tests the values currently in the properties (unsaved values allowed). |
-| `save()` | invokable | Validates and persists; failure via `statusKind`/`status`. |
+| `save()` | invokable | Synchronous. Validates and persists; sets `statusKind` to `success` or `error` with `status` text before returning. |
 
-Agreed division: dirty/form feedback lives in QML; controller validates on test and save.
+Agreed division: dirty/form feedback lives in QML; controller validates on test and save. Property
+writes are staged and persist only on `save()`; on open the properties hold the persisted values
+(without env overrides), which is QML's baseline. Settings opens with `grab settings` or the KDE
+launcher entry; every command runs on demand and there is no single-instance daemon.
 `GRAB_TOKEN`/`GRAB_SERVER_URL` env overrides are CLI/CI only and never saved. No upload history.
 
 **Draft rule (orchestrator decision):** QML keeps a draft object, initialized from the controller on open
@@ -134,7 +141,10 @@ Agreed division: dirty/form feedback lives in QML; controller validates on test 
 draft values into the writable properties, then calls `testConnection()` / `save()`. After a successful
 save the baseline becomes the draft. Revert = draft := baseline.
 
-### 3.2 Proposed, not yet agreed (QML must work without every one of these)
+### 3.2 Proposed, not in v0.1 (QML must work without every one of these)
+
+Round 2: none of these proposals ships in v0.1. Controls that would need them stay hidden. For reduced
+motion and high contrast QML uses platform hints where Qt exposes them and otherwise skips them.
 
 Feature-detect everything outside 3.1, and also guard agreed members added later:
 `function has(k) { return controller && controller[k] !== undefined }`;
@@ -155,7 +165,7 @@ for invokables `typeof controller.foo === "function"`. The fixture controllers i
 
 Withdrawn or rejected by Codex (do not propose again for v0.1): `confirmPixels`, `retry()`,
 `tokenStored`, controller-side `dirty`/`revert()`, server `version`, per-screen `selectionClaimed`,
-`copyResult()` (QML copies `resultUrl` itself), any `errorKind`/`errorCode` for Snip or Settings
+`copyResult()` (superseded by the agreed `retryCopy()`), any `errorKind`/`errorCode` for Snip or Settings
 (free-text `status` only), UploadWindow/`UploadController` (out of v0.1).
 
 Generic contextual help (shown under the verbatim `status`, never chosen by classifying the error):
@@ -211,9 +221,9 @@ and the button's description show the reason (P1 or default text); screen reader
   selected state with the same selection; Enter re-uploads; a second Esc (now idle) dismisses.
 
 **F7 Success with copy failure**: `statusKind == "success"`, `copied == false`: show URL (selectable,
-monospace), text "Copy failed — copy manually", **Copy** button (QML clipboard) with "Copied" feedback,
-Ctrl+C equivalent. Core does not auto-close; the window stays until the user presses Esc or **Close**
-(both call `cancel()`).
+monospace), text "Copy failed — copy manually", **Copy again** button (`retryCopy()`; when it succeeds
+`copied` becomes true and the normal "Link copied" state follows), Ctrl+C copies the URL from QML. Core
+does not auto-close; the window stays until the user presses Esc or **Close** (both call `cancel()`).
 
 **F8 First-time setup**
 1. User opens Settings (empty `serverUrl` and `token`). Upload page, focus in Server URL, banner
@@ -225,9 +235,11 @@ Ctrl+C equivalent. Core does not auto-close; the window stays until the user pre
 5. **Save** (Ctrl+S): "Saved". One-time hint "Next: set a shortcut" linking to the Shortcut page.
 
 **F9 Retention**: Upload page, Retention: choose chip (Server default, 1, 7, 30, 90 days; chips above the
-server max are disabled) or type in the spin box. Sentence updates: "New uploads expire after 7 days
+server max are disabled) or type in the spin box (0 or any positive whole number). Sentence updates: "New uploads expire after 7 days
 (server-enforced)." / "New uploads follow the server default (30 days)." Values above
-`serverInfo.maxRetentionDays` clamp with "Server allows at most N days." Fixed note: "grab never deletes
+`serverInfo.maxRetentionDays` (known only after a successful test of the current URL and token) clamp
+with "Server allows at most N days."; before that the form hints that servers often allow up to 90 days
+and only enforces the hard limit of 106751 days. Fixed note: "grab never deletes
 files on the server; the server removes expired uploads. Changing this affects new uploads only." Save.
 
 **F10 Archive format**: Files & archives page, radio ZIP (default) / tar.zst, each with a one-line
@@ -271,7 +283,7 @@ QML-owned states plus states derived from `statusKind`. Busy states ignore point
 | uploading | `busy` / `statusKind == "uploading"` | selection kept, handles hidden, outside dimmed more, progress bar (`progress >= 0`) or indeterminate (static "Uploading…" with reduced motion), **Cancel upload**, hint "Esc cancels the upload" | Esc/Cancel upload: `cancel()` once (abort, selection kept; returns to selected when not busy); everything else ignored |
 | error | `statusKind == "error"` | handles back, error banner: icon, "Upload failed", `status` verbatim, generic help, Retry (default), Cancel, note "Closing discards this screenshot" | Enter/Retry: same confirm call; edits allowed; Esc/Cancel: `cancel()` |
 | success | `statusKind == "success"`, `copied` | check icon, "Link copied", URL | Ctrl+C: copy URL again; core auto-closes ~1.5 s |
-| successCopyFailed | success, `!copied` | warning icon, URL selectable, "Copy failed — copy manually", **Copy** focused, **Close** | Enter/Copy: copy, "Copied"; Esc/Close: `cancel()`; stays open until dismissed |
+| successCopyFailed | success, `!copied` | warning icon, URL selectable, "Copy failed — copy manually", **Copy again** focused, **Close** | Enter/Copy again: `retryCopy()`; Ctrl+C: QML copies the URL; Esc/Close: `cancel()`; stays open until dismissed |
 | help | F1 / ? | key reference sheet over the frame | F1/?/Esc: close help |
 
 ### 4.3 Geometry and DPI rules (S1)
@@ -302,10 +314,9 @@ Two independent axes: QML draft state and controller request state (`lastAction`
 | testing | `lastAction==test` and `busy`/`statusKind=="testing"` | Test → "Testing…" + busy indicator, footer "Contacting host…", Save disabled; fields stay editable | after 15 s: "Still waiting…" (or Cancel if P8) |
 | testOk | `lastAction==test`, `statusKind=="success"` | result card: check, "Connected to host", serverInfo rows present only | editing URL/token marks card "Settings changed since last test" |
 | testFailed | `lastAction==test`, `statusKind=="error"` | error card (alert role): icon, "Connection test failed", `status` verbatim, generic help incl. OS trust store hint; no field highlighted (no error classification) | Retry test; no focus steal |
-| saving | `lastAction==save`, `busy` | Save → "Saving…", controls disabled | - |
-| saved | `lastAction==save`, `statusKind=="success"` (or not busy and not error, Q-1) | footer "Saved" (3 s, announced); if no passing test for these values: "Saved, not verified" + "Test now" | baseline := draft |
-| saveFailed | `lastAction==save`, `statusKind=="error"` | card "Couldn't save settings" + `status` verbatim + generic help; draft preserved | Save stays enabled |
-| closeGuard | close while dirty and not saving | modal: **Save** (default) / **Discard** / **Cancel**; if invalid, Save becomes **Fix problems** | Esc = Cancel, focus restored; close blocked while saving |
+| saved | `save()` returned with `statusKind=="success"` (synchronous) | footer "Saved" (3 s, announced); if no passing test for these values: "Saved, not verified" + "Test now" | baseline := draft |
+| saveFailed | `save()` returned with `statusKind=="error"` | card "Couldn't save settings" + `status` verbatim + generic help; draft preserved | Save stays enabled |
+| closeGuard | close while dirty | modal: **Save** (default) / **Discard** / **Cancel**; if invalid, Save becomes **Fix problems** | Esc = Cancel, focus restored |
 
 ### 4.5 Settings layout
 Sidebar (one tab stop, Up/Down inside, Ctrl+1..4): **Upload**, **Files & archives**, **Capture**,
@@ -329,11 +340,14 @@ Field rules:
   `*.local`, `*.lan`, or `*.home.arpa`: persistent warning "This connection is not encrypted. Your token and
   files can be read on the network." (allowed).
 - Token: password echo, Show/Hide (session only, re-masks on window close), Paste trims whitespace and
-  reports only length; help "Stored in grab's config file, readable only by your user account."; never in
+  reports only length; help "Stored in grab's config file, readable only by your user account. To create
+  one, run `openssl rand -hex 32` and set the same value as `GRAB_TOKEN` on the server."; never in
   any accessible name/description (announce "Token set, hidden"); required non-empty, no inner
   whitespace, ≤ 512 chars.
-- Retention: integer spin box `0..max`, `max = serverInfo.maxRetentionDays` if known else 3650; 0 shown as
-  "Server default" (plus "(N days)" when `defaultRetentionDays` known).
+- Retention: integer spin box `0..max`, `max = serverInfo.maxRetentionDays` when a test of the current
+  URL and token reported it, else 106751 (the server's duration limit; no invented lower cutoff) with the
+  hint that servers often allow up to 90 days; 0 shown as "Server default" (plus "(N days)" when
+  `defaultRetentionDays` known). The server rejects values above its maximum.
 - Archive: values exactly `"zip"` / `"tar.zst"`.
 
 ### 4.6 Provider capability matrix (hardcoded until P9)
@@ -486,7 +500,7 @@ external CDNs or proprietary assets.
 - **SNIP-15** [Q] Esc while `busy` calls `cancel()` exactly once and never closes the window from QML; when the fixture returns to idle the selection is unchanged and Enter calls `confirm` with identical arguments; a second Esc (idle) calls `cancel()` again to dismiss.
 - **SNIP-16** [P][Q] On `statusKind == "error"`: handles restored, `controller.status` shown verbatim with icon, the generic headline "Upload failed" and generic help (no error classification), Retry focused; Enter/Retry repeats the previous call (`confirm` with identical args or `confirmFull`).
 - **SNIP-17** [Q] After an error the user may edit the selection; Enter then confirms the edited rect.
-- **SNIP-18** [P][Q] On success with `copied == true`: "Link copied" and `resultUrl` shown and announced. With `copied == false`: "Copy failed — copy manually", selectable URL and a Copy button that puts exactly `resultUrl` on the clipboard and shows "Copied".
+- **SNIP-18** [P][Q] On success with `copied == true`: "Link copied" and `resultUrl` shown and announced. With `copied == false`: "Copy failed — copy manually", selectable URL, a Copy again button that calls `retryCopy()` once (when present), and Ctrl+C puts exactly `resultUrl` on the clipboard.
 - **SNIP-19** [Q] QML never closes S1 by itself on success; with `copied == true` closing is left to core; with `copied == false` the window stays until the user presses Esc/Close, which calls `cancel()` once.
 - **SNIP-20** [Q][P] Over pure white and pure black frames, border/handles reach ≥ 3:1 and readout/pill text ≥ 4.5:1 against adjacent pixels.
 - **SNIP-21** [Q] Letterbox areas are not selectable; presses there clamp to the image edge.
@@ -511,11 +525,11 @@ external CDNs or proprietary assets.
 - **SET-05** [P][Q] `http://` to a non-local host shows a persistent warning and still allows Test and Save; `http://192.168.1.5` and `http://localhost` show no warning.
 - **SET-06** [P][Q] Token is masked by default; Show/Hide toggles it; it re-masks when the window closes; its value never appears in any `Accessible.name`/`description` or QML-generated text; Paste trims whitespace and reports only the length.
 - **SET-07** [P][Q] Typing in fields does not write controller properties; Test writes all four draft values then calls `testConnection()` once; Save writes them then calls `save()` once.
-- **SET-08** [P][Q] Retention 0 displays "Server default"; the sentence matches the value; with `serverInfo.maxRetentionDays` known, larger values clamp with "Server allows at most N days" and chips above it are disabled; without it the max is 3650.
+- **SET-08** [P][Q] Retention 0 displays "Server default"; the sentence matches the value; with `serverInfo.maxRetentionDays` known, larger values clamp with "Server allows at most N days" and chips above it are disabled; without it the max is 106751 and a hint mentions the usual 90-day server limit.
 - **SET-09** [P][Q] Visible text states that grab never deletes files on the server.
 - **SET-10** [P][Q] ZIP is selected by default; choosing tar.zst marks the draft dirty, shows the trade-off note and preview `my-folder.tar.zst`; the value written is exactly `"zip"` or `"tar.zst"`.
-- **SET-11** [P][Q] While `busy`: Test shows "Testing…" (or "Saving…" for save), Save and Test disabled, fields editable during testing.
-- **SET-12** [P][Q] Test success shows a result card with only the serverInfo keys present; changing URL or token afterwards marks it "Settings changed since last test".
+- **SET-11** [P][Q] While `busy` (connection test): Test shows "Testing…", Save and Test disabled, fields editable. Save is synchronous and has no busy state.
+- **SET-12** [P][Q] Test success shows a result card with only the serverInfo keys present; changing URL or token afterwards marks it "Settings changed since last test" and the server limits stop applying until the next test.
 - **SET-13** [P][Q] `statusKind == "error"` shows an alert card with icon, headline ("Connection test failed" or "Couldn't save settings") and `status` verbatim; the draft is preserved; focus is not moved. The generic help (3.2) is shown, including the OS trust store hint; no field is highlighted and no text depends on classifying the error.
 - **SET-14** [P][Q] Dirty state shows "Unsaved changes" and a sidebar dot; Revert is enabled only when dirty and restores the baseline.
 - **SET-15** [P][Q] Closing while dirty (X, Esc, Ctrl+W) shows Save/Discard/Cancel; Cancel restores focus; Discard closes without writing properties; Save behaves like the footer Save and closes only on success.
@@ -523,7 +537,7 @@ external CDNs or proprietary assets.
 - **SET-17** [P][Q] HTTP capability strip shows Share link, Server-side retention, Max file size, Folder upload, Encryption; max size reads "Not known yet — run Test connection" before a test and "reported by server" after.
 - **SET-18** [P][Q] S3, FTP, FTPS, SFTP are visible, disabled, labelled "Coming later", focusable, announced as unavailable, open no form; the capability matrix is reachable.
 - **SET-19** [P][Q] Shortcut page shows `shortcutCommand` read-only; Copy puts exactly that string on the clipboard and announces "Copied".
-- **SET-20** [Q] "Open System Settings" appears only when `controller.canOpenShortcutSettings === true`; otherwise the written steps remain.
+- **SET-20** [Q] "Open System Settings" is not shown in v0.1 (P7 not shipped); QML shows it only if `controller.canOpenShortcutSettings === true`, and the written steps always remain.
 - **SET-21** [P] No text claims the shortcut is set, active or detected.
 - **SET-22** [P][Q] Capture page states the explicit-confirm rule and available modes; its preference rows are disabled with "Coming later".
 - **SET-23** [P] No upload history or recent-links UI exists anywhere.
@@ -577,7 +591,7 @@ external CDNs or proprietary assets.
 Prototype requirements for testers: open `design/prototype/index.html` locally (no server needed, or
 `python3 -m http.server`); a visible debug panel and `?scenario=` switch the mock controller
 (`success`, `slow`, `uploadError`, `errorThenSuccess`, `authError`, `copyFailed`, `notConfigured`,
-`capWindowOff`, `tlsError`); simulated OS notifications appear in a corner panel for CLI/Dolphin runs; a call log panel shows every controller call with arguments. Record per story: steps,
+`capWindowOff`, `tlsError`; with `notConfigured` the snip overlay does not open and the notification text is shown instead); simulated OS notifications appear in a corner panel for CLI/Dolphin runs; a call log panel shows every controller call with arguments. Record per story: steps,
 observations, screenshots, success/friction/a11y/discoverability findings, severity, suggested fix.
 Run each in light and dark; US-1 and US-3 also at 200% zoom.
 
@@ -621,28 +635,24 @@ Pass: every disabled item states why; nothing pretends to work; A11Y-02/04/10 ho
 
 ---
 
-## 8. Open questions for Codex (not answered in core-replies.md or core-update.md)
+## 8. Questions for Codex: answered (core-replies-round2.md, 2026-12-05)
 
-- **Q-1** `save()`: synchronous or async? Is `busy` true while saving? Settings `statusKind` has no
-  saving/saved values: does a successful save set `statusKind="success"` and failure `"error"` with
-  `status` text? (QML disambiguates test vs save by its own `lastAction`.)
-- **Q-2** Confirm that writing the writable Settings properties never persists anything until `save()`,
-  and that on window open they hold the persisted values (QML's baseline for dirty/revert).
-- **Q-3** Is `serverInfo` cleared or kept when `serverUrl`/`token` change or a later test fails? (QML
-  marks it stale either way.)
-- **Q-4** After a busy `cancel()` aborts the upload, which `statusKind`/`status` does core expose
-  (`idle` + "Upload cancelled"?) so QML returns to the selected state? Is `status` guaranteed free of the
-  token in every failure?
-- **Q-5** `grab snip` when not configured (no server URL/token): does core skip capture, open Settings,
-  or capture and fail on upload with `statusKind="error"`? Which text?
-- **Q-6** How is Settings opened (`grab settings`? a `.desktop` launcher entry?), and is there a
-  single-instance rule (second `grab snip` or `grab settings` while one is open)?
-- **Q-7** Which of the remaining proposals do you want for v0.1: P1 `capabilityReasons`, P4
-  `reducedMotion`/`highContrast`/`accessibilityActive`, P5 snip preferences, P7
-  `canOpenShortcutSettings`/`openShortcutSettings()`, P8 `cancelTest()`, P10
-  `configured`/`configPath`/`envOverrideActive`, P11 `saved()`/`testFinished()`?
-- **Q-8** Does `copied == true` mean the URL survives process exit (Klipper or wl-data-control), or only
-  that the clipboard was set? Wording of "Link copied" depends on it.
-- **Q-9** Retention: with no `serverInfo` yet, what client-side upper bound should QML enforce (assumed
-  3650), and does the server reject or clamp values above `maxRetentionDays`?
-- **Q-10** Token help text: what is the server-side command or page for creating a token?
+- **Q-1** `save()` is synchronous and reports `statusKind` success/error with `status` text. `busy` only
+  tracks the asynchronous connection test, so there is no saving spinner.
+- **Q-2** Yes. Writes are staged until `save()`; the constructor reads persisted values (no env overrides).
+- **Q-3** `serverInfo` is cleared when a test starts and stays empty on failure. It can become stale as
+  the draft changes; QML keeps the draft-test association.
+- **Q-4** Cancel during upload yields `statusKind == "idle"` with `status == "Upload canceled."`. The
+  server's responses contain no token and core redacts the configured token in HTTP errors.
+- **Q-5** Unconfigured `grab snip` prints the reason, shows a system notification ending in "Open grab
+  settings to configure uploads." and exits before the portal capture. The overlay never shows.
+- **Q-6** `grab settings` and a KDE launcher entry. Each command runs on demand; no single-instance daemon.
+- **Q-7** The agreed contract stays, plus `retryCopy()`. The other proposals are not in v0.1; their
+  controls stay hidden. Reduced motion and high contrast come from QML/platform hints where available.
+- **Q-8** `copied == true` means the platform helper (wl-copy, xclip, clip.exe, pbcopy) succeeded; the
+  Wayland helper keeps the content after grab exits.
+- **Q-9** The server rejects values above its configured maximum (operator default: 90 days). The UI
+  allows the server default or any positive integer, with no invented cutoff below 106751 days until a
+  test reports the maximum, which is then authoritative.
+- **Q-10** Generate a token with `openssl rand -hex 32`; set the same value as `GRAB_TOKEN` on the server
+  and as the upload token in Settings.
