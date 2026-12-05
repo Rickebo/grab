@@ -24,7 +24,9 @@ SpinBox {
     Accessible.description: help
 
     contentItem: TextInput {
-        text: control.displayText
+        // Not displayText: that only refreshes when the value changes, and the text here also
+        // depends on what textFromValue reads (the server default).
+        text: control.textFromValue(control.value, control.locale)
         font: control.font
         color: Theme.text
         selectionColor: Theme.accent
