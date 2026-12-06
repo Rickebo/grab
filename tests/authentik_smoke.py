@@ -14,7 +14,8 @@ from upload_smoke import check_unauthenticated, cli_sign_in, local_address, read
 
 FIXTURES = pathlib.Path(__file__).with_name("fixtures")
 HOST = "authentik.default.svc.cluster.local"
-ISSUER = f"https://{HOST}:9443/application/o/grab/"
+ORIGIN = f"https://{HOST}:9443"
+ISSUER = ORIGIN + "/application/o/grab/"
 
 
 @contextmanager
@@ -33,6 +34,7 @@ def install_authentik(kubectl, working, public_url):
     variables = working / "authentik.env"
     variables.write_text("\n".join(f"{key}={value}" for key, value in {
         "AUTHENTIK_SECRET_KEY": secrets.token_urlsafe(64),
+        "AUTHENTIK_WEB__BASE_URL": ORIGIN,
         "AUTHENTIK_POSTGRESQL__HOST": "127.0.0.1",
         "AUTHENTIK_POSTGRESQL__USER": "authentik",
         "AUTHENTIK_POSTGRESQL__NAME": "authentik",
