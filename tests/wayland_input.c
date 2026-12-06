@@ -72,6 +72,9 @@ int main(int argc, char **argv)
             key(KEY_D);
         } else {
             move(140, 180);
+            wl_display_roundtrip(display);
+            // Qt binds the new seat pointer and receives enter before it can receive a press.
+            usleep(200000);
             org_kde_kwin_fake_input_button(input, BTN_LEFT, 1);
             wl_display_roundtrip(display);
             move(340, 330);

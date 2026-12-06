@@ -167,8 +167,6 @@ def wayland_session(working, input_driver, grabd):
                         env=kwin_env):
             socket = pathlib.Path(os.environ["XDG_RUNTIME_DIR"]) / os.environ["WAYLAND_DISPLAY"]
             wait_for(socket.is_socket, "KWin did not create its Wayland socket")
-            subprocess.run(["spectacle", "--background", "--nonotify",
-                            "--output", working / "compositor-probe.png"], check=True, timeout=15)
             for app_id in ("", "grab", "grab-desktop"):
                 subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.impl.portal.PermissionStore",
                                 "--object-path", "/org/freedesktop/impl/portal/PermissionStore", "--method",
