@@ -25,6 +25,10 @@ class SettingsController : public QObject
     Q_PROPERTY(QVariantMap remote MEMBER remote NOTIFY changed)
     Q_PROPERTY(QString archiveFormat MEMBER archiveFormat NOTIFY changed)
     Q_PROPERTY(int retentionDays MEMBER retentionDays NOTIFY changed)
+    Q_PROPERTY(QString captureMode MEMBER captureMode NOTIFY changed)
+    Q_PROPERTY(bool doubleClickConfirms MEMBER doubleClickConfirms NOTIFY changed)
+    Q_PROPERTY(bool showMagnifier MEMBER showMagnifier NOTIFY changed)
+    Q_PROPERTY(bool windowCaptureAvailable READ windowCaptureAvailable CONSTANT)
     Q_PROPERTY(QString shortcutCommand READ shortcutCommand CONSTANT)
     Q_PROPERTY(QString status READ statusText NOTIFY changed)
     Q_PROPERTY(QString statusKind READ kind NOTIFY changed)
@@ -32,9 +36,10 @@ class SettingsController : public QObject
     Q_PROPERTY(QVariantMap serverInfo READ serverDetails NOTIFY changed)
 
 public:
-    explicit SettingsController(QObject *parent = nullptr);
+    explicit SettingsController(QObject *parent = nullptr, bool windowCapture = false);
     ~SettingsController() override;
 
+    bool windowCaptureAvailable() const { return windowCapture_; }
     QString shortcutCommand() const { return QStringLiteral("grab snip"); }
     bool busy() const { return reply_ != nullptr || login_ != nullptr || remoteThread_ != nullptr; }
     QString statusText() const { return status; }
@@ -59,6 +64,10 @@ private:
     QString token;
     QString archiveFormat;
     int retentionDays = 0;
+    QString captureMode;
+    bool doubleClickConfirms = false;
+    bool showMagnifier = true;
+    bool windowCapture_ = false;
     QString status;
     QString statusKind = QStringLiteral("idle");
     QVariantMap serverInfo;
@@ -74,6 +83,10 @@ class SnipController : public QObject
     Q_PROPERTY(QUrl imageUrl READ imageUrl CONSTANT)
     Q_PROPERTY(int imageWidth READ imageWidth CONSTANT)
     Q_PROPERTY(int imageHeight READ imageHeight CONSTANT)
+    Q_PROPERTY(QString initialMode READ initialMode CONSTANT)
+    Q_PROPERTY(bool windowSource READ windowSource CONSTANT)
+    Q_PROPERTY(bool doubleClickConfirms READ doubleClickConfirms CONSTANT)
+    Q_PROPERTY(bool showMagnifier READ showMagnifier CONSTANT)
     Q_PROPERTY(QVariantMap capabilities READ capabilities CONSTANT)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QString status READ statusText NOTIFY changed)
@@ -89,6 +102,11 @@ public:
     QUrl imageUrl() const { return QUrl(QStringLiteral("image://frame/source")); }
     int imageWidth() const { return frame_.width(); }
     int imageHeight() const { return frame_.height(); }
+    QString initialMode() const;
+    bool windowSource() const { return windowSource_; }
+    bool doubleClickConfirms() const { return config_.doubleClickConfirms; }
+    bool showMagnifier() const { return config_.showMagnifier; }
+    void setWindowOptions(bool available, bool windowSource);
     QVariantMap capabilities() const;
     bool busy() const { return reply_ != nullptr || remoteThread_ != nullptr; }
     QString statusText() const { return status; }
@@ -99,12 +117,14 @@ public:
     Q_INVOKABLE void confirm(qreal x, qreal y, qreal width, qreal height,
                              qreal imageDisplayWidth, qreal imageDisplayHeight);
     Q_INVOKABLE void confirmFull();
+    Q_INVOKABLE void chooseWindow();
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void retryCopy();
 
 signals:
     void changed();
     void closed(bool uploaded);
+    void windowRequested();
 
 private:
     void upload(const QRect &pixels);
@@ -124,6 +144,8 @@ private:
     QString resultUrl;
     bool copied = false;
     bool aborting_ = false;
+    bool windowCapture_ = false;
+    bool windowSource_ = false;
 };
 
 }

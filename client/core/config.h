@@ -20,6 +20,9 @@ struct Config {
     QString sessionToken;
     QString privateKey;
     QString knownHosts;
+    QString captureMode = QStringLiteral("region");
+    bool doubleClickConfirms = false;
+    bool showMagnifier = true;
 
     bool usesGrabServer() const { return provider == QStringLiteral("http"); }
 };

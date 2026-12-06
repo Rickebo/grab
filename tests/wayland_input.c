@@ -56,7 +56,7 @@ int main(int argc, char **argv)
         usleep(100000);
         org_kde_kwin_fake_input_button(input, BTN_RIGHT, 1);
         org_kde_kwin_fake_input_button(input, BTN_RIGHT, 0);
-    } else if (strcmp(argv[1], "activate") == 0) {
+    } else if (strcmp(argv[1], "activate") == 0 || strcmp(argv[1], "click") == 0) {
         if (argc != 4)
             return 2;
         move(atoi(argv[2]), atoi(argv[3]));
@@ -66,7 +66,8 @@ int main(int argc, char **argv)
         org_kde_kwin_fake_input_button(input, BTN_LEFT, 0);
         wl_display_roundtrip(display);
         usleep(200000);
-        key(KEY_ENTER);
+        if (strcmp(argv[1], "activate") == 0)
+            key(KEY_ENTER);
     } else {
         if (strcmp(argv[1], "display") == 0) {
             key(KEY_D);

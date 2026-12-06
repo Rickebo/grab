@@ -19,7 +19,10 @@ saved sign-in until it expires. `grab logout` removes the local session.
 - Bind `grab snip` to a custom KDE keyboard shortcut, such as Print Screen.
   In the overlay, drag a region or choose **Display**, then press Enter to
   upload. Escape cancels. On KDE Wayland, grab uses KWin's active display
-  when the compositor reports it.
+  when the compositor reports it. Choose **Window** in the overlay or run
+  `grab window` to open the desktop window picker. On KDE Wayland the picker
+  can capture a window covered by another one. Settings controls the starting
+  capture mode.
 - Run `grab upload <path>` from the terminal or choose **Upload and copy link**
   in Dolphin. A directory is archived before upload. The archive includes dotfiles and
   skips symbolic links. The terminal prints share
@@ -31,8 +34,9 @@ The self-hosted HTTP API manages link expiry. Use HTTPS through your reverse
 proxy for remote access. Anyone with a share URL can open its file before it
 expires. Store the upload token separately from share links.
 
-Capture of individual windows, including windows behind others, is planned. The macOS and Windows clients
-build from source and run in CI. The download targets Linux.
+Window capture uses the Linux ScreenCast portal and requires a compositor
+that offers window sources. The Linux client is available from Releases.
+The macOS and Windows clients build from source and run in CI.
 
 ### Direct uploads
 
@@ -122,7 +126,8 @@ token uploads. Share URLs remain public until their retention period ends.
 ## Build from source
 
 You need a C++20 compiler, CMake, Qt 6.8 or newer with Qt Quick and, on Linux,
-Qt D-Bus, plus libarchive with Zstandard support and libcurl with SFTP support. The server needs Go 1.26 or
+Qt D-Bus and PipeWire development headers. All platforms require libarchive
+with Zstandard and libcurl with SFTP support. The server needs Go 1.26 or
 newer.
 
 ```sh
@@ -137,7 +142,8 @@ go build ./cmd/grabd
 ```
 
 The prebuilt Linux archive uses system Qt 6.10 or later, including Qt Quick
-and the Qt Wayland plugin, plus libarchive and libcurl. Add the archive's `bin` directory
+and the Qt Wayland plugin, plus libarchive, libcurl, and PipeWire. Add the
+archive's `bin` directory
 to your PATH. To enable the Dolphin action from an extracted archive, install
 `share/kio/servicemenus/grab-upload.desktop` as an executable file in
 `~/.local/share/kio/servicemenus`.
@@ -151,7 +157,8 @@ to your PATH. To enable the Dolphin action from an extracted archive, install
   checks share expiry, disk cleanup, and persistence across a server restart.
 - Linux CI checks direct uploads against RustFS, FTP, FTPS, and OpenSSH SFTP.
 - The KDE Wayland runner tests the installed binaries in a virtual Plasma
-  session, including portal capture, the clipboard, and the Dolphin action.
+  session. It captures regions, the display, and a covered window, checks
+  the share link on the clipboard, and uploads a directory from Dolphin.
 - The Kubernetes smoke test installs the chart on a disposable kind cluster.
   It exercises authentication, public download, retention, and persistence
   across pod replacement. The Authentik test signs in through Chromium with

@@ -54,6 +54,9 @@ Config readConfig(QString *error)
         .sessionToken = object.value(QStringLiteral("sessionToken")).toString(),
         .privateKey = object.value(QStringLiteral("privateKey")).toString(),
         .knownHosts = object.value(QStringLiteral("knownHosts")).toString(),
+        .captureMode = object.value(QStringLiteral("captureMode")).toString(QStringLiteral("region")),
+        .doubleClickConfirms = object.value(QStringLiteral("doubleClickConfirms")).toBool(),
+        .showMagnifier = object.value(QStringLiteral("showMagnifier")).toBool(true),
     };
 }
 
@@ -108,6 +111,9 @@ bool saveConfig(const Config &config, QString *error)
         { QStringLiteral("sessionToken"), config.sessionToken },
         { QStringLiteral("privateKey"), config.privateKey },
         { QStringLiteral("knownHosts"), config.knownHosts },
+        { QStringLiteral("captureMode"), config.captureMode },
+        { QStringLiteral("doubleClickConfirms"), config.doubleClickConfirms },
+        { QStringLiteral("showMagnifier"), config.showMagnifier },
     };
     return savePrivateJson(configPath(), data, error);
 }
@@ -151,6 +157,10 @@ QString validateConfig(const Config &config)
     }
     if (config.retentionDays < 0) {
         return QStringLiteral("Retention must be a positive number of days or the server default.");
+    }
+    if (config.captureMode != QStringLiteral("region") && config.captureMode != QStringLiteral("display")
+        && config.captureMode != QStringLiteral("window")) {
+        return QStringLiteral("Choose a default capture mode.");
     }
     if (!config.usesGrabServer()) {
         return validateRemoteDestination(config);
