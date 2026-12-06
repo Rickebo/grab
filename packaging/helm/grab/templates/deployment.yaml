@@ -1,3 +1,6 @@
+{{- if not (or .Values.existingSecret .Values.oidc.issuer) }}
+{{- fail "configure existingSecret for an upload token, oidc.issuer for OIDC, or both" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -41,14 +44,34 @@ spec:
             - -max-upload-bytes={{ .Values.upload.maxBytes | int64 }}
             - -retention={{ .Values.upload.defaultRetention }}
             - -max-retention={{ .Values.upload.maxRetention }}
+            {{- if .Values.oidc.issuer }}
+            - -oidc-session-lifetime={{ .Values.oidc.sessionLifetime }}
+            {{- end }}
           env:
             - name: GRAB_PUBLIC_URL
               value: {{ required "set publicUrl to the URL where shares will be served" .Values.publicUrl | quote }}
+            {{- with .Values.existingSecret }}
             - name: GRAB_TOKEN
               valueFrom:
                 secretKeyRef:
-                  name: {{ required "set existingSecret to the name of the upload token Secret" .Values.existingSecret | quote }}
-                  key: {{ .Values.secretKey | quote }}
+                  name: {{ . | quote }}
+                  key: {{ $.Values.secretKey | quote }}
+            {{- end }}
+            {{- if .Values.oidc.issuer }}
+            - name: GRAB_OIDC_ISSUER
+              value: {{ .Values.oidc.issuer | quote }}
+            - name: GRAB_OIDC_CLIENT_ID
+              value: {{ required "set oidc.clientId" .Values.oidc.clientId | quote }}
+            - name: GRAB_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "set oidc.existingSecret to the name of the OIDC client Secret" .Values.oidc.existingSecret | quote }}
+                  key: {{ .Values.oidc.secretKey | quote }}
+            {{- if .Values.oidc.caConfigMap }}
+            - name: SSL_CERT_DIR
+              value: /etc/grab/oidc-ca
+            {{- end }}
+            {{- end }}
           ports:
             - name: http
               containerPort: 8080
@@ -70,7 +93,17 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+            {{- if and .Values.oidc.issuer .Values.oidc.caConfigMap }}
+            - name: oidc-ca
+              mountPath: /etc/grab/oidc-ca
+              readOnly: true
+            {{- end }}
       volumes:
         - name: data
           persistentVolumeClaim:
             claimName: {{ .Release.Name }}-data
+        {{- if and .Values.oidc.issuer .Values.oidc.caConfigMap }}
+        - name: oidc-ca
+          configMap:
+            name: {{ .Values.oidc.caConfigMap | quote }}
+        {{- end }}

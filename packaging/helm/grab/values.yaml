@@ -8,6 +8,14 @@ publicUrl: ""
 existingSecret: ""
 secretKey: token
 
+oidc:
+  issuer: ""
+  clientId: ""
+  existingSecret: ""
+  secretKey: client-secret
+  sessionLifetime: 24h
+  caConfigMap: ""
+
 upload:
   maxBytes: 1073741824
   defaultRetention: 168h

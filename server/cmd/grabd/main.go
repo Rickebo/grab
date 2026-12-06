@@ -22,8 +22,12 @@ func main() {
 	flag.Int64Var(&config.MaxUploadBytes, "max-upload-bytes", 1<<30, "maximum bytes per upload")
 	flag.DurationVar(&config.DefaultRetention, "retention", 7*24*time.Hour, "default retention")
 	flag.DurationVar(&config.MaxRetention, "max-retention", 90*24*time.Hour, "maximum retention")
+	flag.DurationVar(&config.OIDC.SessionLifetime, "oidc-session-lifetime", 0, "OIDC upload session lifetime (default 24h)")
 	flag.Parse()
 	config.Token = os.Getenv("GRAB_TOKEN")
+	config.OIDC.Issuer = os.Getenv("GRAB_OIDC_ISSUER")
+	config.OIDC.ClientID = os.Getenv("GRAB_OIDC_CLIENT_ID")
+	config.OIDC.ClientSecret = os.Getenv("GRAB_OIDC_CLIENT_SECRET")
 
 	if err := run(*addr, config); err != nil {
 		slog.Error("grab server", "error", err)

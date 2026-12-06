@@ -1,15 +1,17 @@
 #include "config.h"
 
+#include "remote_upload.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <QHostAddress>
 #include <QStandardPaths>
 
 namespace grab {
-namespace {
 
 QString configPath()
 {
@@ -19,8 +21,6 @@ QString configPath()
     }
     return QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)
         + QStringLiteral("/config.json");
-}
-
 }
 
 Config readConfig(QString *error)
@@ -45,6 +45,18 @@ Config readConfig(QString *error)
         .token = object.value(QStringLiteral("token")).toString(),
         .archiveFormat = object.value(QStringLiteral("archiveFormat")).toString(QStringLiteral("zip")),
         .retentionDays = object.value(QStringLiteral("retentionDays")).toInt(),
+        .provider = object.value(QStringLiteral("provider")).toString(QStringLiteral("http")),
+        .remoteUrl = object.value(QStringLiteral("remoteUrl")).toString(),
+        .shareBaseUrl = object.value(QStringLiteral("shareBaseUrl")).toString(),
+        .username = object.value(QStringLiteral("username")).toString(),
+        .secret = object.value(QStringLiteral("secret")).toString(),
+        .region = object.value(QStringLiteral("region")).toString(QStringLiteral("us-east-1")),
+        .sessionToken = object.value(QStringLiteral("sessionToken")).toString(),
+        .privateKey = object.value(QStringLiteral("privateKey")).toString(),
+        .knownHosts = object.value(QStringLiteral("knownHosts")).toString(),
+        .captureMode = object.value(QStringLiteral("captureMode")).toString(QStringLiteral("region")),
+        .doubleClickConfirms = object.value(QStringLiteral("doubleClickConfirms")).toBool(),
+        .showMagnifier = object.value(QStringLiteral("showMagnifier")).toBool(true),
     };
 }
 
@@ -52,6 +64,7 @@ Config withEnvironmentOverrides(Config config)
 {
     if (qEnvironmentVariableIsSet("GRAB_SERVER_URL")) {
         config.serverUrl = qEnvironmentVariable("GRAB_SERVER_URL");
+        config.provider = QStringLiteral("http");
     }
     if (qEnvironmentVariableIsSet("GRAB_TOKEN")) {
         config.token = qEnvironmentVariable("GRAB_TOKEN");
@@ -59,9 +72,8 @@ Config withEnvironmentOverrides(Config config)
     return config;
 }
 
-bool saveConfig(const Config &config, QString *error)
+bool savePrivateJson(const QString &path, const QJsonObject &data, QString *error)
 {
-    const QString path = configPath();
     if (!QDir().mkpath(QFileInfo(path).absolutePath())) {
         *error = QStringLiteral("Could not create the configuration directory.");
         return false;
@@ -75,18 +87,35 @@ bool saveConfig(const Config &config, QString *error)
         *error = QStringLiteral("Could not set private permissions for the configuration file.");
         return false;
     }
-    const QJsonObject data {
-        { QStringLiteral("serverUrl"), config.serverUrl.trimmed() },
-        { QStringLiteral("token"), config.token.trimmed() },
-        { QStringLiteral("archiveFormat"), config.archiveFormat },
-        { QStringLiteral("retentionDays"), config.retentionDays },
-    };
     const QByteArray json = QJsonDocument(data).toJson();
     if (file.write(json) != json.size() || !file.commit()) {
         *error = QStringLiteral("Could not save configuration: %1").arg(file.errorString());
         return false;
     }
     return true;
+}
+
+bool saveConfig(const Config &config, QString *error)
+{
+    const QJsonObject data {
+        { QStringLiteral("serverUrl"), config.serverUrl.trimmed() },
+        { QStringLiteral("token"), config.token.trimmed() },
+        { QStringLiteral("archiveFormat"), config.archiveFormat },
+        { QStringLiteral("retentionDays"), config.retentionDays },
+        { QStringLiteral("provider"), config.provider },
+        { QStringLiteral("remoteUrl"), config.remoteUrl },
+        { QStringLiteral("shareBaseUrl"), config.shareBaseUrl },
+        { QStringLiteral("username"), config.username },
+        { QStringLiteral("secret"), config.secret },
+        { QStringLiteral("region"), config.region },
+        { QStringLiteral("sessionToken"), config.sessionToken },
+        { QStringLiteral("privateKey"), config.privateKey },
+        { QStringLiteral("knownHosts"), config.knownHosts },
+        { QStringLiteral("captureMode"), config.captureMode },
+        { QStringLiteral("doubleClickConfirms"), config.doubleClickConfirms },
+        { QStringLiteral("showMagnifier"), config.showMagnifier },
+    };
+    return savePrivateJson(configPath(), data, error);
 }
 
 QUrl serverBaseUrl(const QString &input)
@@ -100,20 +129,51 @@ QUrl serverBaseUrl(const QString &input)
     return url;
 }
 
+QUrl serverEndpoint(const QString &base, const QString &route)
+{
+    auto endpoint = serverBaseUrl(base);
+    if (!endpoint.isEmpty()) {
+        auto path = endpoint.path(QUrl::FullyEncoded);
+        while (path.endsWith(QLatin1Char('/'))) {
+            path.chop(1);
+        }
+        endpoint.setPath(path + route, QUrl::StrictMode);
+    }
+    return endpoint;
+}
+
+bool supportsBrowserLogin(const QUrl &url)
+{
+    return url.scheme() == QStringLiteral("https")
+        || (url.scheme() == QStringLiteral("http")
+            && (url.host().compare(QStringLiteral("localhost"), Qt::CaseInsensitive) == 0
+                || QHostAddress(url.host()).isLoopback()));
+}
+
 QString validateConfig(const Config &config)
 {
-    if (serverBaseUrl(config.serverUrl).isEmpty()) {
-        return QStringLiteral("Enter an HTTP or HTTPS server URL.");
-    }
-    const QString token = config.token.trimmed();
-    if (token.isEmpty() || token.contains(QLatin1Char('\n')) || token.contains(QLatin1Char('\r'))) {
-        return QStringLiteral("Enter a valid upload token.");
-    }
     if (config.archiveFormat != QStringLiteral("zip") && config.archiveFormat != QStringLiteral("tar.zst")) {
         return QStringLiteral("Choose ZIP or TAR.ZST for directory uploads.");
     }
     if (config.retentionDays < 0) {
         return QStringLiteral("Retention must be a positive number of days or the server default.");
+    }
+    if (config.captureMode != QStringLiteral("region") && config.captureMode != QStringLiteral("display")
+        && config.captureMode != QStringLiteral("window")) {
+        return QStringLiteral("Choose a default capture mode.");
+    }
+    if (!config.usesGrabServer()) {
+        return validateRemoteDestination(config);
+    }
+    if (serverBaseUrl(config.serverUrl).isEmpty()) {
+        return QStringLiteral("Enter an HTTP or HTTPS server URL.");
+    }
+    const QString token = config.token.trimmed();
+    if (token.contains(QLatin1Char('\n')) || token.contains(QLatin1Char('\r'))) {
+        return QStringLiteral("Enter a valid upload token.");
+    }
+    if (token.isEmpty() && !supportsBrowserLogin(serverBaseUrl(config.serverUrl))) {
+        return QStringLiteral("Use HTTPS for browser sign-in, or enter an upload token.");
     }
     return {};
 }

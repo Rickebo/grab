@@ -10,6 +10,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Network)
 find_package(LibArchive REQUIRED)
+find_package(CURL 7.75 REQUIRED)
 
 qt_standard_project_setup(REQUIRES 6.8)
 
@@ -17,10 +18,12 @@ add_library(grab-core STATIC
     client/core/archive.cpp
     client/core/config.cpp
     client/core/desktop_services.cpp
+    client/core/login.cpp
+    client/core/remote_upload.cpp
     client/core/upload.cpp
 )
 target_include_directories(grab-core PUBLIC client/core)
-target_link_libraries(grab-core PUBLIC Qt6::Core Qt6::Network PRIVATE LibArchive::LibArchive)
+target_link_libraries(grab-core PUBLIC Qt6::Core Qt6::Network PRIVATE LibArchive::LibArchive CURL::libcurl)
 
 add_executable(grab client/cli/main.cpp)
 target_link_libraries(grab PRIVATE grab-core)
@@ -40,7 +43,10 @@ target_include_directories(grab-capture PUBLIC client/platform)
 target_link_libraries(grab-capture PUBLIC Qt6::Gui)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(Qt6 6.8 REQUIRED COMPONENTS DBus)
-    target_link_libraries(grab-capture PRIVATE Qt6::DBus)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(PipeWire REQUIRED IMPORTED_TARGET libpipewire-0.3)
+    target_sources(grab-capture PRIVATE client/platform/window_portal.cpp)
+    target_link_libraries(grab-capture PRIVATE Qt6::DBus PkgConfig::PipeWire)
 endif()
 add_library(grab-controllers STATIC client/desktop/controllers.cpp)
 target_include_directories(grab-controllers PUBLIC client/desktop)
@@ -62,6 +68,10 @@ qt_add_qml_module(grab-desktop URI Grab QML_FILES ${grab_qml_files})
 install(TARGETS grab-desktop RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 if(BUILD_TESTING)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_executable(grab-window-fixture tests/window_fixture.cpp)
+        target_link_libraries(grab-window-fixture PRIVATE Qt6::Gui)
+    endif()
     find_package(Qt6 6.8 REQUIRED COMPONENTS Test QuickTest)
     qt_add_executable(grab-capture-tests tests/capture_test.cpp)
     target_link_libraries(grab-capture-tests PRIVATE grab-capture Qt6::Test)

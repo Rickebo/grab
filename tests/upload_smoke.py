@@ -42,13 +42,35 @@ def wait_for_server(server, url):
     raise RuntimeError("local server failed to start")
 
 
-def upload(grab, path, env, url):
+def upload(grab, path, env, url, share_path="/s/"):
     link = subprocess.check_output(
         [grab, "upload", "--", str(path)], env=env, text=True, timeout=20
     ).strip()
-    if not link.startswith(url + "/s/"):
+    if not link.startswith(url + share_path):
         raise AssertionError(f"unexpected share URL: {link}")
     return link
+
+
+def cli_sign_in(grab, env, browse, *, expect_success=True):
+    with subprocess.Popen([grab, "login"], env=env, stderr=subprocess.PIPE, text=True) as process:
+        try:
+            assert "Open this address" in process.stderr.readline()
+            url = process.stderr.readline().strip()
+            browse(url)
+            _, message = process.communicate(timeout=20)
+            assert (process.returncode == 0) == expect_success, message
+        finally:
+            if process.poll() is None:
+                process.kill()
+
+
+def check_unauthenticated(url):
+    try:
+        urllib.request.urlopen(urllib.request.Request(url + "/api/v1/uploads?name=unauthorized.txt", data=b"no"), timeout=5)
+    except urllib.error.HTTPError as error:
+        assert error.code == 401
+    else:
+        raise AssertionError("Anonymous upload succeeded")
 
 
 @contextmanager
@@ -78,9 +100,11 @@ def run_desktop(test, env, url, config):
         "GRAB_TEST_URL": url,
         "GRAB_TEST_TOKEN": TEST_TOKEN,
     })
-    assert json.loads(config.read_text(encoding="utf-8")) == {
-        "serverUrl": url, "token": TEST_TOKEN, "retentionDays": 2, "archiveFormat": "tar.zst",
-    }
+    settings = json.loads(config.read_text(encoding="utf-8"))
+    assert settings.items() >= {
+        "provider": "http", "serverUrl": url, "token": TEST_TOKEN,
+        "retentionDays": 2, "archiveFormat": "tar.zst",
+    }.items()
 
 
 def wait_until_expired(link):

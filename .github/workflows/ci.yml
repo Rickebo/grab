@@ -49,13 +49,13 @@ jobs:
           cache: true
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libarchive-dev libgl1-mesa-dev libxkbcommon-dev libxcb-cursor0
+        run: sudo apt-get update && sudo apt-get install -y libarchive-dev libcurl4-openssl-dev libpipewire-0.3-dev libgl1-mesa-dev libxkbcommon-dev libxcb-cursor0
       - name: Install macOS dependencies
         if: runner.os == 'macOS'
-        run: brew install libarchive
+        run: brew install libarchive curl
       - name: Install Windows dependencies
         if: runner.os == 'Windows'
-        run: vcpkg install "libarchive[core,zstd]:x64-windows"
+        run: vcpkg install "libarchive[core,zstd]:x64-windows" "curl[ssh]:x64-windows"
       - name: Configure
         shell: bash
         env:
@@ -68,7 +68,8 @@ jobs:
                    "-DVCPKG_TARGET_TRIPLET=x64-windows")
           elif [[ "$RUNNER_OS" == 'macOS' ]]; then
             archive_prefix="$(brew --prefix libarchive)"
-            args+=("-DLibArchive_INCLUDE_DIR=$archive_prefix/include"
+            args+=("-DCURL_DIR=$(brew --prefix curl)/lib/cmake/CURL"
+                   "-DLibArchive_INCLUDE_DIR=$archive_prefix/include"
                    "-DLibArchive_LIBRARY=$archive_prefix/lib/libarchive.dylib")
           fi
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
@@ -87,6 +88,22 @@ jobs:
         run: |
           (cd server && go test ./... && go vet ./... && go build -o "../$GRABD_BIN" ./cmd/grabd)
           python3 tests/upload_smoke.py --grab "$GRAB_BIN" --grabd "$GRABD_BIN" --desktop-test "$DESKTOP_TEST"
+      - name: Test OIDC sign-in from CLI and desktop
+        shell: bash
+        env:
+          GRAB_BIN: ${{ matrix.grab }}
+          GRABD_BIN: ${{ matrix.grabd }}
+          DESKTOP_TEST: ${{ matrix.desktop_test }}
+        run: |
+          python3 -m pip install cryptography
+          python3 tests/oidc_smoke.py --grab "$GRAB_BIN" --grabd "$GRABD_BIN" --desktop-test "$DESKTOP_TEST"
+      - name: Test direct uploads and public links
+        if: runner.os == 'Linux'
+        env:
+          GRAB_BIN: ${{ matrix.grab }}
+        run: |
+          python3 -m pip install boto3 pyftpdlib pyopenssl
+          python3 tests/direct_upload_smoke.py --grab "$GRAB_BIN"
       - name: Package Linux desktop
         if: runner.os == 'Linux' && inputs.package
         env:
@@ -120,6 +137,25 @@ jobs:
         run: go install sigs.k8s.io/kind@v0.30.0
       - name: Test Helm install, authenticated upload and persistence across pod replacement
         run: python3 tests/kubernetes_smoke.py --chart packaging/helm/grab --image grab-test:ci --load
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.10.3"
+          cache: true
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Build the CLI for the Authentik test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libarchive-dev libcurl4-openssl-dev libpipewire-0.3-dev libgl1-mesa-dev libxkbcommon-dev
+          cmake -S . -B cli-under-test -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build cli-under-test --target grab --parallel
+      - name: Test Helm with Authentik and the Linux CLI
+        run: |
+          python3 -m pip install playwright
+          python3 -m playwright install --with-deps chromium
+          python3 tests/kubernetes_smoke.py --chart packaging/helm/grab --image grab-test:ci --load --grab cli-under-test/grab
 
   kde-wayland:
     name: KDE Wayland desktop
@@ -134,13 +170,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            kwin-wayland kwin-common breeze dolphin kde-spectacle tesseract-ocr xdg-desktop-portal xdg-desktop-portal-kde \
-            dbus-daemon libglib2.0-bin \
+            kwin-wayland kwin-common plasma-workspace breeze dolphin kde-spectacle tesseract-ocr xdg-desktop-portal xdg-desktop-portal-kde \
+            dbus-daemon libglib2.0-bin pipewire wireplumber \
             libgl1-mesa-dri plasma-wayland-protocols libwayland-dev wl-clipboard \
-            qt6-base-dev qt6-declarative-dev qt6-wayland libarchive-dev libxkbcommon-dev \
+            qt6-base-dev qt6-declarative-dev qt6-wayland libarchive-dev libcurl4-openssl-dev libpipewire-0.3-dev libxkbcommon-dev \
             qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
             qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript \
-            qml6-module-qt5compat-graphicaleffects \
+            qml6-module-qt5compat-graphicaleffects qml6-module-org-kde-kitemmodels qml6-module-org-kde-pipewire \
             at-spi2-core gir1.2-atspi-2.0 python3-gi
       - name: Prepare software OpenGL for virtual KWin
         run: |
@@ -157,9 +193,19 @@ jobs:
           done
       - name: Build and install grab
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build --parallel
           cmake --install build --prefix "$PWD/install"
           (cd server && go build -o ../build/grabd ./cmd/grabd)
       - name: Test the portal, snipper, clipboard and Dolphin action
-        run: /usr/bin/python3 tests/kde_smoke.py --grabd build/grabd --install install
+        env:
+          GRAB_KDE_DIAGNOSTICS: ${{ runner.temp }}/grab-kde-diagnostics
+        run: |
+          /usr/bin/python3 tests/kde_smoke.py --grabd build/grabd --install install \
+            --window-fixture build/grab-window-fixture
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: grab-kde-diagnostics
+          path: ${{ runner.temp }}/grab-kde-diagnostics
+          if-no-files-found: ignore

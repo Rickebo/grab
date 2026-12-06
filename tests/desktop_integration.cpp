@@ -1,6 +1,7 @@
 #include "controllers.h"
 #include "frame_provider.h"
 
+#include <QDesktopServices>
 #include <QEventLoop>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -72,14 +73,26 @@ public:
     }
 
 public slots:
+    void browse(const QUrl &url)
+    {
+        QNetworkRequest request(url);
+        request.setTransferTimeout(10000);
+        auto *reply = browser_.get(request);
+        connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
+    }
+
     void qmlEngineAvailable(QQmlEngine *engine)
     {
+        if (token().isEmpty()) {
+            QDesktopServices::setUrlHandler(QStringLiteral("http"), this, "browse");
+        }
         engine->rootContext()->setContextProperty(QStringLiteral("integration"), this);
         engine->addImageProvider(QStringLiteral("frame"), new grab::FrameProvider(frame_));
     }
 
 private:
     QImage frame_;
+    QNetworkAccessManager browser_;
 };
 
 QUICK_TEST_MAIN_WITH_SETUP(grab_desktop_integration, DesktopIntegration)

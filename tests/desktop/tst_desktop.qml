@@ -44,18 +44,23 @@ Item {
 
         function initTestCase() {
             verify(integration.url.length > 0);
-            verify(integration.token.length > 0);
             const controller = integration.openSettings(harness);
             const window = createTemporaryObject(settingsComponent, harness, { controller });
             show(window);
             verify(window.firstRun);
 
             type(child(window, "urlField"), integration.url);
-            type(child(window, "tokenField"), "incorrect-token");
-            keyClick(Qt.Key_Return, Qt.ControlModifier);
-            tryCompare(controller, "statusKind", "error", 10000);
-
-            type(child(window, "tokenField"), integration.token);
+            if (integration.token.length > 0) {
+                type(child(window, "tokenField"), "incorrect-token");
+                keyClick(Qt.Key_Return, Qt.ControlModifier);
+                tryCompare(controller, "statusKind", "error", 10000);
+                type(child(window, "tokenField"), integration.token);
+            } else {
+                const signIn = child(window, "browserSignInButton");
+                signIn.forceActiveFocus();
+                keyClick(Qt.Key_Space);
+                tryCompare(controller, "status", "Signed in. You can now test the connection.", 15000);
+            }
             keyClick(Qt.Key_Return, Qt.ControlModifier);
             tryCompare(controller, "statusKind", "success", 10000);
             compare(controller.serverInfo.maxRetentionDays, 3);
