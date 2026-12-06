@@ -24,12 +24,15 @@ jobs:
           - os: ubuntu-24.04
             grab: build/grab
             grabd: build/grabd
+            desktop_test: build/grab-desktop-integration
           - os: macos-15
             grab: build/grab
             grabd: build/grabd
+            desktop_test: build/grab-desktop-integration
           - os: windows-2025
             grab: build/Release/grab.exe
             grabd: build/grabd.exe
+            desktop_test: build/Release/grab-desktop-integration.exe
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -37,6 +40,9 @@ jobs:
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
       - uses: jurplel/install-qt-action@v4
         with:
           version: "6.10.3"
@@ -72,14 +78,15 @@ jobs:
         run: |
           cmake --build build --config Release --parallel
           ctest --test-dir build -C Release --output-on-failure --no-tests=error
-      - name: Test upload and directory archive against the Go server
+      - name: Test desktop, CLI and retention against the Go server
         shell: bash
         env:
           GRAB_BIN: ${{ matrix.grab }}
           GRABD_BIN: ${{ matrix.grabd }}
+          DESKTOP_TEST: ${{ matrix.desktop_test }}
         run: |
           (cd server && go test ./... && go vet ./... && go build -o "../$GRABD_BIN" ./cmd/grabd)
-          python3 tests/upload_smoke.py --grab "$GRAB_BIN" --grabd "$GRABD_BIN"
+          python3 tests/upload_smoke.py --grab "$GRAB_BIN" --grabd "$GRABD_BIN" --desktop-test "$DESKTOP_TEST"
       - name: Package Linux desktop
         if: runner.os == 'Linux' && inputs.package
         env:

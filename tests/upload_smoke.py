@@ -1,16 +1,22 @@
-"""Exercise the packaged CLI and Go server over a real local HTTP connection."""
+"""Exercise the CLI, desktop UI and Go server over a real local HTTP connection."""
 import argparse
+from contextlib import contextmanager
 import io
 import json
 import os
 import pathlib
 import socket
 import subprocess
+import tarfile
 import tempfile
 import time
 import urllib.error
 import urllib.request
 import zipfile
+
+
+TEST_TOKEN = "grab-integration-test"
+DESKTOP_TESTS = pathlib.Path(__file__).resolve().parent / "desktop"
 
 
 def local_address():
@@ -36,39 +42,88 @@ def wait_for_server(server, url):
     raise RuntimeError("local server failed to start")
 
 
-def fetch_upload(grab, path, env):
+def upload(grab, path, env, url):
     link = subprocess.check_output(
         [grab, "upload", "--", str(path)], env=env, text=True, timeout=20
     ).strip()
-    if not link.startswith(env["GRAB_SERVER_URL"] + "/s/"):
+    if not link.startswith(url + "/s/"):
         raise AssertionError(f"unexpected share URL: {link}")
-    return read_url(link)
+    return link
+
+
+@contextmanager
+def run_server(grabd, data, address, url, env):
+    server = subprocess.Popen(
+        [grabd, "-data", str(data), "-listen", address, "-public-url", url,
+         "-retention=24h", "-max-retention=72h"], env={**env, "GRAB_TOKEN": TEST_TOKEN}
+    )
+    try:
+        wait_for_server(server, url)
+        yield
+    finally:
+        server.terminate()
+        try:
+            server.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait(timeout=5)
+
+
+def run_desktop(test, env, url, config):
+    subprocess.run([test, "-input", str(DESKTOP_TESTS)], check=True, timeout=90, env={
+        **env,
+        "QT_QPA_PLATFORM": "offscreen",
+        "QT_QUICK_BACKEND": "software",
+        "QT_QUICK_CONTROLS_STYLE": "Basic",
+        "GRAB_TEST_URL": url,
+        "GRAB_TEST_TOKEN": TEST_TOKEN,
+    })
+    assert json.loads(config.read_text(encoding="utf-8")) == {
+        "serverUrl": url, "token": TEST_TOKEN, "retentionDays": 2, "archiveFormat": "tar.zst",
+    }
+
+
+def wait_until_expired(link):
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        try:
+            read_url(link)
+        except urllib.error.HTTPError as error:
+            if error.code == 404:
+                return
+            raise
+        time.sleep(0.15)
+    raise AssertionError("the short-lived upload remains available")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--grab", required=True, type=lambda s: str(pathlib.Path(s).resolve()))
     parser.add_argument("--grabd", required=True, type=lambda s: str(pathlib.Path(s).resolve()))
+    parser.add_argument("--desktop-test", type=lambda s: str(pathlib.Path(s).resolve()))
     args = parser.parse_args()
     address = local_address()
     url = f"http://{address}"
     env = os.environ.copy()
-    env.update(GRAB_SERVER_URL=url, GRAB_TOKEN="grab-integration-test")
-    for display in ("DISPLAY", "WAYLAND_DISPLAY"):
-        env.pop(display, None)
+    for key in ("DISPLAY", "WAYLAND_DISPLAY", "GRAB_SERVER_URL", "GRAB_TOKEN"):
+        env.pop(key, None)
 
     with tempfile.TemporaryDirectory() as working:
         workspace = pathlib.Path(working)
-        env["GRAB_CONFIG_FILE"] = str(workspace / "config.json")
+        config = workspace / "config.json"
+        env["GRAB_CONFIG_FILE"] = str(config)
         data = workspace / "storage"
-        server = subprocess.Popen(
-            [args.grabd, "-data", str(data), "-listen", address, "-public-url", url], env=env
-        )
-        try:
-            wait_for_server(server, url)
+        with run_server(args.grabd, data, address, url, env):
+            if args.desktop_test:
+                run_desktop(args.desktop_test, env, url, config)
+            else:
+                config.write_text(json.dumps({"serverUrl": url, "token": TEST_TOKEN,
+                                               "archiveFormat": "tar.zst"}), encoding="utf-8")
+
             file = workspace / "résumé + 50%.txt"
             file.write_bytes(b"grab test data\n")
-            content, headers = fetch_upload(args.grab, file, env)
+            durable_link = upload(args.grab, file, env, url)
+            content, headers = read_url(durable_link)
             assert content == file.read_bytes()
             assert "attachment" in headers["Content-Disposition"]
             assert "50%" in headers["Content-Disposition"].replace("%25", "%")
@@ -80,7 +135,18 @@ def main():
             (folder / "empty").mkdir()
             if os.name != "nt":
                 (folder / "linked.txt").symlink_to(file)
-            content, headers = fetch_upload(args.grab, folder, env)
+            content, headers = read_url(upload(args.grab, folder, env, url))
+            assert "test folder.tar.zst" in headers["Content-Disposition"]
+            with tarfile.open(fileobj=io.BytesIO(content), mode="r:zst") as archive:
+                assert archive.extractfile("test folder/test.txt").read() == b"archive contents"
+                assert archive.extractfile("test folder/.hidden").read() == b"hidden contents"
+                assert archive.getmember("test folder/empty").isdir()
+                assert "test folder/linked.txt" not in archive.getnames()
+
+            settings = json.loads(config.read_text(encoding="utf-8"))
+            settings["archiveFormat"] = "zip"
+            config.write_text(json.dumps(settings), encoding="utf-8")
+            content, headers = read_url(upload(args.grab, folder, env, url))
             assert headers["Content-Type"] == "application/octet-stream"
             with zipfile.ZipFile(io.BytesIO(content)) as archive:
                 assert archive.read("test folder/test.txt") == b"archive contents"
@@ -88,15 +154,24 @@ def main():
                 assert archive.getinfo("test folder/empty/").is_dir()
                 assert "test folder/linked.txt" not in archive.namelist()
 
-            pathlib.Path(env["GRAB_CONFIG_FILE"]).write_text(
-                json.dumps({"archiveFormat": "tar.zst"}), encoding="utf-8"
+            request = urllib.request.Request(
+                url + "/api/v1/uploads?name=short.txt&retention_seconds=4", data=b"temporary",
+                headers={"Authorization": f"Bearer {TEST_TOKEN}"},
             )
-            content, headers = fetch_upload(args.grab, folder, env)
-            assert content.startswith(bytes.fromhex("28 b5 2f fd"))
-            assert "test folder.tar.zst" in headers["Content-Disposition"]
-        finally:
-            server.terminate()
-            server.wait(timeout=25)
+            with urllib.request.urlopen(request, timeout=3) as response:
+                short_link = json.load(response)["url"]
+            short_object = data / "objects" / short_link.rsplit("/", 1)[-1]
+            assert read_url(short_link)[0] == b"temporary"
+            assert short_object.is_file()
+            wait_until_expired(short_link)
+
+        with run_server(args.grabd, data, address, url, env):
+            assert read_url(durable_link)[0] == file.read_bytes()
+            wait_until_expired(short_link)
+            deadline = time.monotonic() + 5
+            while short_object.exists() and time.monotonic() < deadline:
+                time.sleep(0.1)
+            assert not short_object.exists(), "startup cleanup retained an expired object"
 
 
 if __name__ == "__main__":

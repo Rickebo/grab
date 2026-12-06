@@ -2,11 +2,11 @@
 #include "config.h"
 #include "controllers.h"
 #include "desktop_services.h"
+#include "frame_provider.h"
 
 #include <QGuiApplication>
 #include <QPointer>
 #include <QQmlApplicationEngine>
-#include <QQuickImageProvider>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QScreen>
@@ -14,26 +14,6 @@
 #include <QTimer>
 
 namespace {
-
-class FrameProvider final : public QQuickImageProvider
-{
-public:
-    explicit FrameProvider(QImage image)
-        : QQuickImageProvider(QQuickImageProvider::Image), image_(std::move(image))
-    {
-    }
-
-    QImage requestImage(const QString &, QSize *size, const QSize &) override
-    {
-        if (size) {
-            *size = image_.size();
-        }
-        return image_;
-    }
-
-private:
-    QImage image_;
-};
 
 void reportError(const QString &error)
 {
@@ -84,7 +64,7 @@ int main(int argc, char **argv)
     grab::CaptureRequest capture(screen);
     QObject::connect(&capture, &grab::CaptureRequest::captured, &app, [&](const QImage &frame) {
         auto *controller = new grab::SnipController(frame, config, &engine);
-        engine.addImageProvider(QStringLiteral("frame"), new FrameProvider(frame));
+        engine.addImageProvider(QStringLiteral("frame"), new grab::FrameProvider(frame));
         auto *window = openWindow(engine, QStringLiteral("SnipWindow"), *controller);
         if (!window) {
             app.exit(1);
