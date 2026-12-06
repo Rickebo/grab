@@ -100,9 +100,11 @@ def run_desktop(test, env, url, config):
         "GRAB_TEST_URL": url,
         "GRAB_TEST_TOKEN": TEST_TOKEN,
     })
-    assert json.loads(config.read_text(encoding="utf-8")) == {
-        "serverUrl": url, "token": TEST_TOKEN, "retentionDays": 2, "archiveFormat": "tar.zst",
-    }
+    settings = json.loads(config.read_text(encoding="utf-8"))
+    assert settings.items() >= {
+        "provider": "http", "serverUrl": url, "token": TEST_TOKEN,
+        "retentionDays": 2, "archiveFormat": "tar.zst",
+    }.items()
 
 
 def wait_until_expired(link):
