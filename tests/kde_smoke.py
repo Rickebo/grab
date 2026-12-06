@@ -58,7 +58,8 @@ def snip(working, input_driver, url, mode, size):
         deadline = time.monotonic() + 18
         while child.poll() is None and time.monotonic() < deadline:
             time.sleep(0.7)
-            subprocess.run([input_driver, mode], check=True, timeout=3)
+            if child.poll() is None:
+                subprocess.run([input_driver, mode], check=True, timeout=3)
         assert child.poll() == 0, f"grab snip {mode} did not complete"
     link = next(line for line in (working / f"{mode}.log").read_text().splitlines() if line.startswith(url + "/s/"))
     png, headers = read_url(link)
@@ -157,14 +158,18 @@ def wayland_session(working, input_driver, grabd):
     config = pathlib.Path(os.environ["GRAB_CONFIG_FILE"])
     config.write_text(json.dumps({"serverUrl": url, "token": TEST_TOKEN}))
     try:
+        # Permit synthetic input only on the private virtual compositor started by this test.
+        kwin_env = {**os.environ, "KWIN_WAYLAND_NO_PERMISSION_CHECKS": "1"}
         with background(["kwin_wayland", "--virtual", "--width", "960", "--height", "640",
-                         "--socket", os.environ["WAYLAND_DISPLAY"], "--no-lockscreen"], working / "kwin.log"):
+                         "--socket", os.environ["WAYLAND_DISPLAY"], "--no-lockscreen"], working / "kwin.log",
+                        env=kwin_env):
             socket = pathlib.Path(os.environ["XDG_RUNTIME_DIR"]) / os.environ["WAYLAND_DISPLAY"]
             wait_for(socket.is_socket, "KWin did not create its Wayland socket")
-            subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.impl.portal.PermissionStore",
-                            "--object-path", "/org/freedesktop/impl/portal/PermissionStore", "--method",
-                            "org.freedesktop.impl.portal.PermissionStore.SetPermission",
-                            "screenshot", "true", "screenshot", "", "['yes']"], check=True, timeout=10)
+            for app_id in ("", "grab", "grab-desktop"):
+                subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.impl.portal.PermissionStore",
+                                "--object-path", "/org/freedesktop/impl/portal/PermissionStore", "--method",
+                                "org.freedesktop.impl.portal.PermissionStore.SetPermission",
+                                "screenshot", "true", "screenshot", app_id, "['yes']"], check=True, timeout=10)
             subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.portal.Desktop",
                             "--object-path", "/org/freedesktop/portal/desktop", "--method",
                             "org.freedesktop.DBus.Properties.Get", "org.freedesktop.portal.Screenshot", "version"],

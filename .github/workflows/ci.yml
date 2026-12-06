@@ -134,12 +134,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            kwin-wayland dolphin kde-spectacle tesseract-ocr xdg-desktop-portal xdg-desktop-portal-kde \
+            kwin-wayland breeze dolphin kde-spectacle tesseract-ocr xdg-desktop-portal xdg-desktop-portal-kde \
             dbus-daemon libglib2.0-bin \
             libgl1-mesa-dri plasma-wayland-protocols libwayland-dev wl-clipboard \
             qt6-base-dev qt6-declarative-dev qt6-wayland libarchive-dev libxkbcommon-dev \
             qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
             qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript \
+            qml6-module-qt5compat-graphicaleffects \
             at-spi2-core gir1.2-atspi-2.0 python3-gi
       - name: Build and install grab
         run: |
