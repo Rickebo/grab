@@ -142,6 +142,19 @@ jobs:
             qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript \
             qml6-module-qt5compat-graphicaleffects \
             at-spi2-core gir1.2-atspi-2.0 python3-gi
+      - name: Prepare software OpenGL for virtual KWin
+        run: |
+          if ! sudo modprobe vgem; then
+            sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
+            sudo modprobe vgem
+          fi
+          for device in /sys/devices/{platform,virtual}/vgem*/drm/card* /sys/bus/faux/devices/vgem*/drm/card*; do
+            if test -e "$device"; then
+              sudo setfacl -m "u:$(id -un):rw" "/dev/dri/${device##*/}"
+              break
+            fi
+          done
+          ls -l /dev/dri
       - name: Build and install grab
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
