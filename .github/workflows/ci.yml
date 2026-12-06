@@ -203,6 +203,14 @@ jobs:
           cmake --install build --prefix "$PWD/install"
           (cd server && go build -o ../build/grabd ./cmd/grabd)
       - name: Test the portal, snipper, clipboard and Dolphin action
+        env:
+          GRAB_KDE_DIAGNOSTICS: ${{ runner.temp }}/grab-kde-diagnostics
         run: |
           /usr/bin/python3 tests/kde_smoke.py --grabd build/grabd --install install \
             --window-fixture build/grab-window-fixture
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: grab-kde-diagnostics
+          path: ${{ runner.temp }}/grab-kde-diagnostics
+          if-no-files-found: ignore

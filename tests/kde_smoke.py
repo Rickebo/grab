@@ -99,9 +99,10 @@ def dolphin_upload(working, input_driver, url):
 
 def screen_text_position(screenshot, target):
     # Some Wayland dialogs and popups are missing from the accessibility tree.
+    screenshot.unlink(missing_ok=True)
     subprocess.run(["spectacle", "--background", "--nonotify", "--output", screenshot],
-                   check=True, timeout=8, stdout=subprocess.DEVNULL)
-    text = subprocess.check_output(["tesseract", screenshot, "stdout", "tsv"], text=True,
+                   check=True, timeout=8, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    text = subprocess.check_output(["tesseract", screenshot, "stdout", "--psm", "11", "tsv"], text=True,
                                    timeout=5, stderr=subprocess.DEVNULL)
     words = [entry for entry in csv.DictReader(io.StringIO(text), delimiter="\t") if entry["text"].strip()]
     for _, line in groupby(words, key=lambda row: (row["block_num"], row["par_num"], row["line_num"])):
@@ -155,9 +156,9 @@ def activate_dolphin_menu(working, input_driver, url):
 
 
 def covered_window(working, input_driver, url, fixture):
-    target = "Grab covered window target"
+    target = "TARGET"
     color = "#c62248"
-    cover = "Grab foreground cover"
+    cover = "COVER"
     with background([fixture, target, color], working / "target.log"):
         time.sleep(0.7)
         with background([fixture, cover, "#164bcc"], working / "cover.log"):
@@ -221,6 +222,15 @@ def wayland_session(working, input_driver, grabd, window_fixture):
     except Exception:
         for log in sorted(working.glob("*.log")):
             print(f"\n{log.name}\n{log.read_text()[-4000:]}", file=sys.stderr)
+        picker = working / "picker.png"
+        if picker.exists():
+            subprocess.run(["tesseract", picker, "stdout", "--psm", "11"], timeout=5, check=False)
+        if diagnostics := os.environ.get("GRAB_KDE_DIAGNOSTICS"):
+            directory = pathlib.Path(diagnostics)
+            directory.mkdir(parents=True, exist_ok=True)
+            for pattern in ("*.png", "*.log"):
+                for artifact in working.glob(pattern):
+                    shutil.copy2(artifact, directory)
         raise
 
 
@@ -243,6 +253,7 @@ def isolated_session(grabd, install, protocol, window_fixture):
         shutil.copytree(install / "share/kio", pathlib.Path(env["XDG_DATA_HOME"]) / "kio")
         env.update(WAYLAND_DISPLAY="grab-smoke", QT_QPA_PLATFORM="wayland", QT_QUICK_BACKEND="software",
                    XDG_CURRENT_DESKTOP="KDE", KDE_SESSION_VERSION="6", QT_LINUX_ACCESSIBILITY_ALWAYS_ON="1",
+                   LC_ALL="C.UTF-8",
                    PATH=str(install / "bin") + os.pathsep + env["PATH"], GRAB_CONFIG_FILE=str(config / "grab.json"),
                    XDG_DATA_DIRS=str(install / "share") + ":/usr/local/share:/usr/share")
         header = working / "fake-input-client.h"
