@@ -158,8 +158,9 @@ def wayland_session(working, input_driver, grabd):
     config = pathlib.Path(os.environ["GRAB_CONFIG_FILE"])
     config.write_text(json.dumps({"serverUrl": url, "token": TEST_TOKEN}))
     try:
-        # Permit synthetic input only on the private virtual compositor started by this test.
-        kwin_env = {**os.environ, "KWIN_WAYLAND_NO_PERMISSION_CHECKS": "1"}
+        # The private virtual compositor has no installed Plasma session or trusted client list.
+        kwin_env = {**os.environ, "KWIN_WAYLAND_NO_PERMISSION_CHECKS": "1",
+                    "KWIN_SCREENSHOT_NO_PERMISSION_CHECKS": "1"}
         with background(["kwin_wayland", "--virtual", "--width", "960", "--height", "640",
                          "--socket", os.environ["WAYLAND_DISPLAY"], "--no-lockscreen"], working / "kwin.log",
                         env=kwin_env):
