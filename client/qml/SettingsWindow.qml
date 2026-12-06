@@ -37,6 +37,15 @@ ApplicationWindow {
     property string baseToken: ""
     property string baseArchive: "zip"
     property int baseRetention: 0
+    property string baseCapture: "region"
+    property bool baseDoubleClick: false
+    property bool baseMagnifier: true
+    property string draftCapture: "region"
+    property bool draftDoubleClick: false
+    property bool draftMagnifier: true
+    readonly property bool windowCaptureAvailable: has("windowCaptureAvailable") && controller.windowCaptureAvailable
+    readonly property bool captureDirty: draftCapture !== baseCapture || draftDoubleClick !== baseDoubleClick
+                                         || draftMagnifier !== baseMagnifier
 
     readonly property var urlCheck: FormLogic.checkServerUrl(draftUrl)
     readonly property bool canSignIn: typeof controller.signIn === "function"
@@ -45,7 +54,7 @@ ApplicationWindow {
     readonly property string cleanUrl: urlCheck.error !== "" ? draftUrl.trim() : urlCheck.value
     readonly property bool uploadDirty: cleanUrl !== baseUrl || draftToken !== baseToken || draftRetention !== baseRetention
     readonly property bool filesDirty: draftArchive !== baseArchive
-    readonly property bool dirty: uploadDirty || filesDirty
+    readonly property bool dirty: uploadDirty || filesDirty || captureDirty
     readonly property bool valid: urlCheck.error === "" && tokenError === ""
     readonly property bool firstRun: baseUrl === "" && baseToken === ""
 
@@ -161,6 +170,9 @@ ApplicationWindow {
         baseToken = has("token") ? String(controller.token) : "";
         baseArchive = has("archiveFormat") && String(controller.archiveFormat) === "tar.zst" ? "tar.zst" : "zip";
         baseRetention = has("retentionDays") ? Math.max(0, Number(controller.retentionDays)) : 0;
+        baseCapture = has("captureMode") ? String(controller.captureMode) : "region";
+        baseDoubleClick = has("doubleClickConfirms") && controller.doubleClickConfirms === true;
+        baseMagnifier = !has("showMagnifier") || controller.showMagnifier === true;
         resetDraft();
     }
 
@@ -169,6 +181,9 @@ ApplicationWindow {
         draftToken = baseToken;
         draftArchive = baseArchive;
         draftRetention = baseRetention;
+        draftCapture = baseCapture;
+        draftDoubleClick = baseDoubleClick;
+        draftMagnifier = baseMagnifier;
         touchedUrl = false;
         touchedToken = false;
         urlNote = "";
@@ -190,6 +205,11 @@ ApplicationWindow {
         controller.token = draftToken;
         controller.archiveFormat = draftArchive;
         controller.retentionDays = draftRetention;
+        if (has("captureMode")) {
+            controller.captureMode = draftCapture;
+            controller.doubleClickConfirms = draftDoubleClick;
+            controller.showMagnifier = draftMagnifier;
+        }
     }
 
     function test() {
@@ -269,6 +289,9 @@ ApplicationWindow {
         baseToken = draftToken;
         baseArchive = draftArchive;
         baseRetention = draftRetention;
+        baseCapture = draftCapture;
+        baseDoubleClick = draftDoubleClick;
+        baseMagnifier = draftMagnifier;
         draftUrl = baseUrl;
         var verified = testedOk && testedMatchesDraft;
         if (!verified || cardType === "saveFailed")
@@ -1348,47 +1371,52 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             framed: false
                             kind: "success"
-                            text: qsTr("grab uploads only when you press Enter or Upload. A single click or releasing the mouse never uploads.")
+                            text: root.draftDoubleClick
+                                  ? qsTr("Press Enter, choose Upload, or double-click the selection to upload.")
+                                  : qsTr("Press Enter or choose Upload to share the selection.")
                         }
 
                         GBanner {
                             objectName: "captureModes"
                             Layout.fillWidth: true
                             framed: false
-                            text: qsTr("Available: Region, Display. Window capture: not available yet.")
+                            text: root.windowCaptureAvailable
+                                  ? qsTr("Use the desktop window picker to capture a window, including a covered window.")
+                                  : qsTr("This desktop supports region and display captures.")
                         }
                     }
 
-                    GText {
-                        Layout.fillWidth: true
-                        Layout.topMargin: Theme.s3
-                        kind: "title"
-                        text: qsTr("Preferences")
+                    FieldLabel {
+                        plain: qsTr("Default capture mode")
                     }
 
-                    GText {
-                        Layout.fillWidth: true
-                        kind: "caption"
-                        muted: true
-                        text: qsTr("These options are planned. Today the behavior is fixed as shown.")
-                    }
-
-                    PlannedRow {
+                    ComboBox {
+                        id: captureOption
                         objectName: "prefDefaultMode"
-                        title: qsTr("Default mode")
-                        value: qsTr("Region")
+                        Layout.fillWidth: true
+                        textRole: "label"
+                        valueRole: "value"
+                        Accessible.name: qsTr("Default capture mode")
+                        model: [
+                            { label: qsTr("Region"), value: "region" },
+                            { label: qsTr("Display"), value: "display" }
+                        ].concat(root.windowCaptureAvailable ? [{ label: qsTr("Window"), value: "window" }] : [])
+                        currentIndex: Math.max(0, model.findIndex(option => option.value === root.draftCapture))
+                        onActivated: root.draftCapture = currentValue
                     }
 
-                    PlannedRow {
+                    CheckBox {
                         objectName: "prefDoubleClick"
-                        title: qsTr("Double-click to confirm")
-                        value: qsTr("Off")
+                        text: qsTr("Double-click the selection to upload")
+                        checked: root.draftDoubleClick
+                        onToggled: root.draftDoubleClick = checked
                     }
 
-                    PlannedRow {
+                    CheckBox {
                         objectName: "prefMagnifier"
-                        title: qsTr("Show magnifier")
-                        value: qsTr("On (toggle with M while capturing)")
+                        text: qsTr("Show magnifier")
+                        checked: root.draftMagnifier
+                        onToggled: root.draftMagnifier = checked
                     }
                 }
 

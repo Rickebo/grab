@@ -11,6 +11,9 @@ struct Config {
     QString token;
     QString archiveFormat = QStringLiteral("zip");
     int retentionDays = 0;
+    QString captureMode = QStringLiteral("region");
+    bool doubleClickConfirms = false;
+    bool showMagnifier = true;
 };
 
 Config readConfig(QString *error);

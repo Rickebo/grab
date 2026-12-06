@@ -3,6 +3,7 @@ import argparse
 import ast
 import configparser
 import csv
+import contextlib
 from contextlib import contextmanager
 import io
 from itertools import groupby
@@ -96,10 +97,8 @@ def dolphin_upload(working, input_driver, url):
         activate_dolphin_menu(working, input_driver, url)
 
 
-def menu_position(working):
-    # Qt exposes the Dolphin file via AT-SPI, but the Wayland popup isn't in the accessible tree.
-    # Read the action's position from the rendered menu to avoid depending on the theme or menu order.
-    screenshot = working / "dolphin-menu.png"
+def screen_text_position(screenshot, target):
+    # Some Wayland dialogs and popups are missing from the accessibility tree.
     subprocess.run(["spectacle", "--background", "--nonotify", "--output", screenshot],
                    check=True, timeout=8, stdout=subprocess.DEVNULL)
     text = subprocess.check_output(["tesseract", screenshot, "stdout", "tsv"], text=True,
@@ -109,10 +108,10 @@ def menu_position(working):
         items = list(line)
         text = [row["text"].lower() for row in items]
         for i, first in enumerate(items):
-            if text[i:i + 4] == ["upload", "and", "copy", "link"]:
+            if text[i:i + len(target)] == target:
                 return (str(int(first["left"]) + int(first["width"]) // 2),
                         str(int(first["top"]) + int(first["height"]) // 2))
-    raise AssertionError("Dolphin did not show the installed upload action")
+    return None
 
 
 def activate_dolphin_menu(working, input_driver, url):
@@ -140,7 +139,9 @@ def activate_dolphin_menu(working, input_driver, url):
         center = (str(box.x + box.width // 2), str(box.y + box.height // 2))
         subprocess.run([input_driver, "menu", *center], check=True, timeout=3)
         time.sleep(0.35)
-        subprocess.run([input_driver, "activate", *menu_position(working)], check=True, timeout=3)
+        position = screen_text_position(working / "dolphin-menu.png", ["upload", "and", "copy", "link"])
+        assert position, "Dolphin did not show the installed upload action"
+        subprocess.run([input_driver, "activate", *position], check=True, timeout=3)
 
         def new_link():
             link = clipboard()
@@ -153,7 +154,36 @@ def activate_dolphin_menu(working, input_driver, url):
         print("Dolphin uploaded the selected folder and copied its working ZIP share URL", flush=True)
 
 
-def wayland_session(working, input_driver, grabd):
+def covered_window(working, input_driver, url, fixture):
+    target = "Grab covered window target"
+    color = "#c62248"
+    cover = "Grab foreground cover"
+    with background([fixture, target, color], working / "target.log"):
+        time.sleep(0.7)
+        with background([fixture, cover, "#164bcc"], working / "cover.log"):
+            time.sleep(0.7)
+            with background(["grab", "window"], working / "window.log") as child:
+                position = wait_for(lambda: screen_text_position(working / "picker.png", target.lower().split()),
+                                    "The KDE picker did not list the covered window")
+                subprocess.run([input_driver, "activate", *position], check=True, timeout=3)
+                deadline = time.monotonic() + 16
+                while child.poll() is None and time.monotonic() < deadline:
+                    time.sleep(0.7)
+                    subprocess.run([input_driver, "display"], check=True, timeout=3)
+                assert child.poll() == 0, "Grab did not upload the selected window"
+
+            log = (working / "window.log").read_text()
+            link = next(line for line in log.splitlines() if line.startswith(url + "/s/"))
+            data, headers = read_url(link)
+            assert headers["Content-Type"] == "image/png"
+            image = working / "covered.png"
+            image.write_bytes(data)
+            subprocess.run([fixture, "--check-color", image, color], check=True, timeout=10)
+            assert clipboard() == link
+            print("Captured the covered window and downloaded its published PNG", flush=True)
+
+
+def wayland_session(working, input_driver, grabd, window_fixture):
     address = local_address()
     url = f"http://{address}"
     config = pathlib.Path(os.environ["GRAB_CONFIG_FILE"])
@@ -162,31 +192,39 @@ def wayland_session(working, input_driver, grabd):
         # The private virtual compositor has no installed Plasma session or trusted client list.
         kwin_env = {**os.environ, "KWIN_WAYLAND_NO_PERMISSION_CHECKS": "1",
                     "KWIN_SCREENSHOT_NO_PERMISSION_CHECKS": "1"}
-        with background(["kwin_wayland", "--virtual", "--width", "960", "--height", "640",
-                         "--socket", os.environ["WAYLAND_DISPLAY"], "--no-lockscreen"], working / "kwin.log",
-                        env=kwin_env):
-            socket = pathlib.Path(os.environ["XDG_RUNTIME_DIR"]) / os.environ["WAYLAND_DISPLAY"]
-            wait_for(socket.is_socket, "KWin did not create its Wayland socket")
-            for app_id in ("", "grab", "grab-desktop"):
-                subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.impl.portal.PermissionStore",
-                                "--object-path", "/org/freedesktop/impl/portal/PermissionStore", "--method",
-                                "org.freedesktop.impl.portal.PermissionStore.SetPermission",
-                                "screenshot", "true", "screenshot", app_id, "['yes']"], check=True, timeout=10)
-            subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.portal.Desktop",
-                            "--object-path", "/org/freedesktop/portal/desktop", "--method",
-                            "org.freedesktop.DBus.Properties.Get", "org.freedesktop.portal.Screenshot", "version"],
-                           check=True, timeout=15)
-            with run_server(grabd, working / "storage", address, url, os.environ):
-                snip(working, input_driver, url, "region", (200, 150))
-                snip(working, input_driver, url, "display", (960, 640))
-                dolphin_upload(working, input_driver, url)
+        with contextlib.ExitStack() as session:
+            if window_fixture:
+                session.enter_context(background(["pipewire"], working / "pipewire.log"))
+                pipewire_socket = pathlib.Path(os.environ["XDG_RUNTIME_DIR"]) / "pipewire-0"
+                wait_for(pipewire_socket.is_socket, "PipeWire did not create its socket")
+                session.enter_context(background(["wireplumber"], working / "wireplumber.log"))
+            with background(["kwin_wayland", "--virtual", "--width", "960", "--height", "640",
+                             "--socket", os.environ["WAYLAND_DISPLAY"], "--no-lockscreen"], working / "kwin.log",
+                            env=kwin_env):
+                socket = pathlib.Path(os.environ["XDG_RUNTIME_DIR"]) / os.environ["WAYLAND_DISPLAY"]
+                wait_for(socket.is_socket, "KWin did not create its Wayland socket")
+                for app_id in ("", "grab", "grab-desktop"):
+                    subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.impl.portal.PermissionStore",
+                                    "--object-path", "/org/freedesktop/impl/portal/PermissionStore", "--method",
+                                    "org.freedesktop.impl.portal.PermissionStore.SetPermission",
+                                    "screenshot", "true", "screenshot", app_id, "['yes']"], check=True, timeout=10)
+                subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.portal.Desktop",
+                                "--object-path", "/org/freedesktop/portal/desktop", "--method",
+                                "org.freedesktop.DBus.Properties.Get", "org.freedesktop.portal.Screenshot", "version"],
+                               check=True, timeout=15)
+                with run_server(grabd, working / "storage", address, url, os.environ):
+                    if window_fixture:
+                        covered_window(working, input_driver, url, window_fixture)
+                    snip(working, input_driver, url, "region", (200, 150))
+                    snip(working, input_driver, url, "display", (960, 640))
+                    dolphin_upload(working, input_driver, url)
     except Exception:
         for log in sorted(working.glob("*.log")):
             print(f"\n{log.name}\n{log.read_text()[-4000:]}", file=sys.stderr)
         raise
 
 
-def isolated_session(grabd, install, protocol):
+def isolated_session(grabd, install, protocol, window_fixture):
     with tempfile.TemporaryDirectory(prefix="grab-kde-") as temp:
         working = pathlib.Path(temp)
         env = os.environ.copy()
@@ -204,7 +242,7 @@ def isolated_session(grabd, install, protocol):
         (config / "kwinrc").write_text("[Windows]\nPlacement=Maximizing\n")
         shutil.copytree(install / "share/kio", pathlib.Path(env["XDG_DATA_HOME"]) / "kio")
         env.update(WAYLAND_DISPLAY="grab-smoke", QT_QPA_PLATFORM="wayland", QT_QUICK_BACKEND="software",
-                   XDG_CURRENT_DESKTOP="KDE", KDE_SESSION_VERSION="6",
+                   XDG_CURRENT_DESKTOP="KDE", KDE_SESSION_VERSION="6", QT_LINUX_ACCESSIBILITY_ALWAYS_ON="1",
                    PATH=str(install / "bin") + os.pathsep + env["PATH"], GRAB_CONFIG_FILE=str(config / "grab.json"),
                    XDG_DATA_DIRS=str(install / "share") + ":/usr/local/share:/usr/share")
         header = working / "fake-input-client.h"
@@ -214,21 +252,25 @@ def isolated_session(grabd, install, protocol):
             subprocess.run(["wayland-scanner", target, protocol, output], check=True)
         subprocess.run(["cc", pathlib.Path(__file__).with_name("wayland_input.c"), code,
                         "-I", working, "-lwayland-client", "-o", driver], check=True)
-        subprocess.run(["dbus-run-session", "--", sys.executable, __file__, "--session", working,
-                        "--input-driver", driver, "--grabd", grabd], env=env, check=True, timeout=100)
+        command = ["dbus-run-session", "--", sys.executable, __file__, "--session", working,
+                   "--input-driver", driver, "--grabd", grabd]
+        if window_fixture:
+            command += ["--window-fixture", window_fixture.resolve()]
+        subprocess.run(command, env=env, check=True, timeout=150)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--grabd", type=pathlib.Path, required=True)
     parser.add_argument("--install", type=pathlib.Path)
+    parser.add_argument("--window-fixture", type=pathlib.Path)
     parser.add_argument("--protocol", default="/usr/share/plasma-wayland-protocols/fake-input.xml")
     parser.add_argument("--session", type=pathlib.Path, help=argparse.SUPPRESS)
     parser.add_argument("--input-driver", type=pathlib.Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.session:
-        wayland_session(args.session, args.input_driver, args.grabd)
+        wayland_session(args.session, args.input_driver, args.grabd, args.window_fixture)
     elif args.install:
-        isolated_session(args.grabd.resolve(), args.install.resolve(), args.protocol)
+        isolated_session(args.grabd.resolve(), args.install.resolve(), args.protocol, args.window_fixture)
     else:
         parser.error("--install is required")

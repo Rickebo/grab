@@ -723,17 +723,24 @@ Item {
             compare(child("capText-folder").text, "As one ZIP archive");
         }
 
-        function test_capturePage() {                        // SET-22
+        function test_capturePage() {
             open(configured());
             keyClick(Qt.Key_3, Qt.ControlModifier);
-            compare(child("captureRule").text, "grab uploads only when you press Enter or Upload. A single click or releasing the mouse never uploads.");
-            compare(child("captureModes").text, "Available: Region, Display. Window capture: not available yet.");
-            var rows = ["prefDefaultMode", "prefDoubleClick", "prefMagnifier"];
-            for (var i = 0; i < rows.length; i++) {
-                var row = child(rows[i]);
-                verify(row.Accessible.name.indexOf("Unavailable") > 0);
-                verify(row.Accessible.name.indexOf("Coming later") > 0);
-            }
+            compare(child("captureModes").text, "This desktop supports region and display captures.");
+            var defaultMode = child("prefDefaultMode");
+            compare(defaultMode.count, 2);
+            fixture.windowCaptureAvailable = true;
+            compare(defaultMode.count, 3);
+            verify(child("captureModes").text.indexOf("covered window") > 0);
+            compare(defaultMode.currentValue, "region");
+            click(child("prefDoubleClick"));
+            click(child("prefMagnifier"));
+            win.draftCapture = "window";
+            verify(win.dirty);
+            verify(win.save());
+            compare(fixture.captureMode, "window");
+            compare(fixture.doubleClickConfirms, true);
+            compare(fixture.showMagnifier, false);
         }
 
         // ---------------------------------------------------------------- shortcut page

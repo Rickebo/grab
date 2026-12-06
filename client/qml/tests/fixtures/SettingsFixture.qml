@@ -7,6 +7,10 @@ QtObject {
     id: fixture
 
     // ---- contract
+    property string captureMode: "region"
+    property bool windowCaptureAvailable: false
+    property bool doubleClickConfirms: false
+    property bool showMagnifier: true
     property string serverUrl: ""
     property string token: ""
     property string archiveFormat: "zip"

@@ -18,9 +18,9 @@ Window {
 
     // ---- selection behaviors (QML properties, independent of native code)
     property int minSelectionPx: 4
-    property bool doubleClickConfirms: false
+    property bool doubleClickConfirms: has("doubleClickConfirms") && controller.doubleClickConfirms === true
     property bool confirmOnRelease: false
-    property bool showMagnifier: true
+    property bool showMagnifier: !has("showMagnifier") || controller.showMagnifier === true
     property int inputGuardMs: 150
     property int startDragDistance: 4
 
@@ -35,8 +35,9 @@ Window {
     readonly property bool ctlCopied: has("copied") && controller.copied === true
     readonly property bool displayEnabled: has("capabilities") && controller.capabilities.fullDisplay === true
                                            && typeof controller.confirmFull === "function"
-    // No window source exists in this version, so Window mode stays unavailable.
-    readonly property bool windowEnabled: false
+    readonly property bool windowEnabled: has("capabilities") && controller.capabilities.windowPick === true
+                                          && typeof controller.chooseWindow === "function"
+    readonly property bool windowSource: has("windowSource") && controller.windowSource === true
     readonly property string windowReason: has("capabilityReasons") && controller.capabilityReasons.window !== undefined
         ? String(controller.capabilityReasons.window)
         : qsTr("Window capture isn't available on this system yet. Region and Display work.")
@@ -112,7 +113,8 @@ Window {
         case "dragging": return qsTr("Release to finish · Shift for a square · Esc cancels the drag");
         case "selected": return qsTr("Enter uploads · Arrows move · Tab reaches the handles · Esc discards");
         case "adjusting": return qsTr("Release to finish · Esc cancels the change");
-        case "display": return qsTr("Enter uploads the whole display · R region · Esc discards");
+        case "display": return windowSource ? qsTr("Enter uploads the whole window · R region · Esc discards")
+                                             : qsTr("Enter uploads the whole display · R region · Esc discards");
         case "uploading": return qsTr("Esc stops the upload");
         case "error": return qsTr("Enter retries · Esc discards this screenshot");
         case "successCopyFailed": return qsTr("Enter tries the copy again · Esc closes");
@@ -248,7 +250,10 @@ Window {
         if (!canEdit() || guarded())
             return;
         if (next === "window") {
-            flashHint(windowReason);
+            if (windowEnabled)
+                controller.chooseWindow();
+            else
+                flashHint(windowReason);
             return;
         }
         if (next === "display") {
@@ -260,7 +265,8 @@ Window {
                 regionSel = selPx;
             mode = "display";
             setSelection(SelectionMath.fullRect(imageWidth, imageHeight), false);
-            say(qsTr("Whole display selected, %1 by %2 pixels. Press Enter to upload.").arg(imageWidth).arg(imageHeight));
+            say((windowSource ? qsTr("Whole window selected, %1 by %2 pixels. Press Enter to upload.")
+                              : qsTr("Whole display selected, %1 by %2 pixels. Press Enter to upload.")).arg(imageWidth).arg(imageHeight));
         } else if (mode === "display") {
             mode = "region";
             setSelection(regionSel, true);
@@ -525,12 +531,20 @@ Window {
     color: "#111315"
     title: qsTr("grab screenshot selection")
 
+    Component.onCompleted: {
+        if (has("initialMode") && controller.initialMode === "display" && displayEnabled) {
+            mode = "display";
+            setSelection(SelectionMath.fullRect(imageWidth, imageHeight), false);
+        }
+    }
+
     onVisibleChanged: {
         if (!visible)
             return;
         guardUntil = Date.now() + inputGuardMs;
         overlay.forceActiveFocus(Qt.OtherFocusReason);
-        say(qsTr("Screenshot captured. Drag or press an arrow key to select, D for full display, Escape to cancel."));
+        say(windowSource ? qsTr("Window captured. Enter uploads, R selects a region, Escape cancels.")
+                         : qsTr("Screenshot captured. Drag or press an arrow key to select, D for full display, Escape to cancel."));
     }
 
     // Keep key input on the overlay when the focused item disappears with a state change.
@@ -726,7 +740,8 @@ Window {
                 activeFocusOnTab: true
 
                 Accessible.role: Accessible.Graphic
-                Accessible.name: root.mode === "display" ? qsTr("Whole display selected") : qsTr("Selection")
+                Accessible.name: root.mode === "display"
+                    ? (root.windowSource ? qsTr("Whole window selected") : qsTr("Whole display selected")) : qsTr("Selection")
                 Accessible.description: root.hasRect
                     ? qsTr("%1 by %2 pixels at %3, %4").arg(root.selPx.w).arg(root.selPx.h).arg(root.selPx.x).arg(root.selPx.y) : ""
                 Accessible.focusable: true
@@ -1008,11 +1023,12 @@ Window {
                                     onImage: true
                                     variant: "ghost"
                                     iconName: "monitor"
-                                    text: qsTr("Display")
+                                    text: root.windowSource ? qsTr("Whole window") : qsTr("Display")
                                     selected: root.mode === "display"
                                     softDisabled: !root.displayEnabled
                                     disabledReason: qsTr("Display capture isn't available on this system.")
-                                    description: qsTr("Select the whole display. Shortcut: D.")
+                                    description: root.windowSource ? qsTr("Select the whole window. Shortcut D.")
+                                                                   : qsTr("Select the whole display. Shortcut: D.")
                                     Accessible.checkable: true
                                     Accessible.checked: selected
                                     onActivated: root.setMode("display")
@@ -1027,12 +1043,13 @@ Window {
                                     onImage: true
                                     variant: "ghost"
                                     iconName: "window"
-                                    text: qsTr("Window")
-                                    keyHint: qsTr("Unavailable")
+                                    text: root.windowSource ? qsTr("Choose window") : qsTr("Window")
+                                    keyHint: root.windowEnabled ? "W" : qsTr("Unavailable")
                                     softDisabled: !root.windowEnabled
                                     disabledReason: root.windowReason
                                     Accessible.checkable: true
                                     Accessible.checked: false
+                                    onActivated: root.setMode("window")
                                     onRefused: (reason) => root.flashHint(reason)
                                 }
                             }

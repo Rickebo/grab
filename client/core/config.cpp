@@ -43,6 +43,9 @@ Config readConfig(QString *error)
         .token = object.value(QStringLiteral("token")).toString(),
         .archiveFormat = object.value(QStringLiteral("archiveFormat")).toString(QStringLiteral("zip")),
         .retentionDays = object.value(QStringLiteral("retentionDays")).toInt(),
+        .captureMode = object.value(QStringLiteral("captureMode")).toString(QStringLiteral("region")),
+        .doubleClickConfirms = object.value(QStringLiteral("doubleClickConfirms")).toBool(),
+        .showMagnifier = object.value(QStringLiteral("showMagnifier")).toBool(true),
     };
 }
 
@@ -87,6 +90,9 @@ bool saveConfig(const Config &config, QString *error)
         { QStringLiteral("token"), config.token.trimmed() },
         { QStringLiteral("archiveFormat"), config.archiveFormat },
         { QStringLiteral("retentionDays"), config.retentionDays },
+        { QStringLiteral("captureMode"), config.captureMode },
+        { QStringLiteral("doubleClickConfirms"), config.doubleClickConfirms },
+        { QStringLiteral("showMagnifier"), config.showMagnifier },
     };
     return savePrivateJson(configPath(), data, error);
 }
@@ -134,6 +140,10 @@ QString validateConfig(const Config &config)
     }
     if (token.isEmpty() && !supportsBrowserLogin(serverBaseUrl(config.serverUrl))) {
         return QStringLiteral("Use HTTPS for browser sign-in, or enter an upload token.");
+    }
+    if (config.captureMode != QStringLiteral("region") && config.captureMode != QStringLiteral("display")
+        && config.captureMode != QStringLiteral("window")) {
+        return QStringLiteral("Choose a default capture mode.");
     }
     if (config.archiveFormat != QStringLiteral("zip") && config.archiveFormat != QStringLiteral("tar.zst")) {
         return QStringLiteral("Choose ZIP or TAR.ZST for directory uploads.");

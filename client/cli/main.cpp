@@ -185,7 +185,7 @@ int main(int argc, char **argv)
     parser.addVersionOption();
     const QCommandLineOption notify(QStringLiteral("notify"), QStringLiteral("Show desktop upload notifications."));
     parser.addOption(notify);
-    parser.addPositionalArgument(QStringLiteral("command"), QStringLiteral("upload, snip, settings, login, or logout"));
+    parser.addPositionalArgument(QStringLiteral("command"), QStringLiteral("upload, snip, window, settings, login, or logout"));
     parser.addPositionalArgument(QStringLiteral("paths"), QStringLiteral("Files or directories to upload."),
         QStringLiteral("[path…]"));
     parser.process(application);
@@ -197,7 +197,8 @@ int main(int argc, char **argv)
     if (command == QStringLiteral("upload") && positional.size() > 1) {
         return uploadPaths(positional.mid(1), parser.isSet(notify));
     }
-    if ((command == QStringLiteral("snip") || command == QStringLiteral("settings")) && positional.size() == 1) {
+    if ((command == QStringLiteral("snip") || command == QStringLiteral("window")
+         || command == QStringLiteral("settings")) && positional.size() == 1) {
         return openDesktop(command);
     }
     if ((command == QStringLiteral("login") || command == QStringLiteral("logout")) && positional.size() == 1) {

@@ -14,8 +14,8 @@
 
 namespace grab {
 
-SettingsController::SettingsController(QObject *parent)
-    : QObject(parent)
+SettingsController::SettingsController(QObject *parent, bool windowCapture)
+    : QObject(parent), windowCapture_(windowCapture)
 {
     QString error;
     const auto saved = readConfig(&error);
@@ -23,6 +23,9 @@ SettingsController::SettingsController(QObject *parent)
     token = saved.token;
     archiveFormat = saved.archiveFormat;
     retentionDays = saved.retentionDays;
+    captureMode = saved.captureMode;
+    doubleClickConfirms = saved.doubleClickConfirms;
+    showMagnifier = saved.showMagnifier;
     if (!error.isEmpty()) {
         report(QStringLiteral("error"), error);
     }
@@ -30,7 +33,15 @@ SettingsController::SettingsController(QObject *parent)
 
 Config SettingsController::config() const
 {
-    return { serverUrl, token, archiveFormat, retentionDays };
+    return {
+        .serverUrl = serverUrl,
+        .token = token,
+        .archiveFormat = archiveFormat,
+        .retentionDays = retentionDays,
+        .captureMode = captureMode,
+        .doubleClickConfirms = doubleClickConfirms,
+        .showMagnifier = showMagnifier,
+    };
 }
 
 void SettingsController::save()
@@ -136,14 +147,33 @@ SnipController::SnipController(QImage frame, Config config, QObject *parent)
 {
 }
 
+QString SnipController::initialMode() const
+{
+    return windowSource_ || config_.captureMode == QStringLiteral("display") ? QStringLiteral("display")
+                                                                           : QStringLiteral("region");
+}
+
+void SnipController::setWindowOptions(bool available, bool windowSource)
+{
+    windowCapture_ = available;
+    windowSource_ = windowSource;
+}
+
+void SnipController::chooseWindow()
+{
+    if (windowCapture_ && !busy()) {
+        emit windowRequested();
+    }
+}
+
 QVariantMap SnipController::capabilities() const
 {
     return {
         { QStringLiteral("region"), true },
         { QStringLiteral("fullDisplay"), true },
         { QStringLiteral("activeWindow"), false },
-        { QStringLiteral("windowPick"), false },
-        { QStringLiteral("coveredWindows"), false },
+        { QStringLiteral("windowPick"), windowCapture_ },
+        { QStringLiteral("coveredWindows"), windowCapture_ },
     };
 }
 

@@ -49,7 +49,7 @@ jobs:
           cache: true
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libarchive-dev libgl1-mesa-dev libxkbcommon-dev libxcb-cursor0
+        run: sudo apt-get update && sudo apt-get install -y libarchive-dev libpipewire-0.3-dev libgl1-mesa-dev libxkbcommon-dev libxcb-cursor0
       - name: Install macOS dependencies
         if: runner.os == 'macOS'
         run: brew install libarchive
@@ -168,9 +168,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             kwin-wayland kwin-common breeze dolphin kde-spectacle tesseract-ocr xdg-desktop-portal xdg-desktop-portal-kde \
-            dbus-daemon libglib2.0-bin \
+            dbus-daemon libglib2.0-bin pipewire wireplumber \
             libgl1-mesa-dri plasma-wayland-protocols libwayland-dev wl-clipboard \
-            qt6-base-dev qt6-declarative-dev qt6-wayland libarchive-dev libxkbcommon-dev \
+            qt6-base-dev qt6-declarative-dev qt6-wayland libarchive-dev libpipewire-0.3-dev libxkbcommon-dev \
             qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
             qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript \
             qml6-module-qt5compat-graphicaleffects \
@@ -190,9 +190,11 @@ jobs:
           done
       - name: Build and install grab
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build --parallel
           cmake --install build --prefix "$PWD/install"
           (cd server && go build -o ../build/grabd ./cmd/grabd)
       - name: Test the portal, snipper, clipboard and Dolphin action
-        run: /usr/bin/python3 tests/kde_smoke.py --grabd build/grabd --install install
+        run: |
+          /usr/bin/python3 tests/kde_smoke.py --grabd build/grabd --install install \
+            --window-fixture build/grab-window-fixture
