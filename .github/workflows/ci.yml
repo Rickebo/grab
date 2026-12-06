@@ -111,9 +111,11 @@ jobs:
         run: |
           cmake --install build --prefix "$PWD/package"
           cp README.md LICENSE package
-          LD_LIBRARY_PATH="$QT_ROOT_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" package/bin/grab --version
           mkdir -p dist
-          tar -czf "dist/grab-$GRAB_VERSION-linux-x86_64.tar.gz" -C package .
+          archive="dist/grab-$GRAB_VERSION-linux-x86_64.tar.gz"
+          tar -czf "$archive" -C package .
+          tar -xzf "$archive" -C "$RUNNER_TEMP" ./bin/grab
+          LD_LIBRARY_PATH="$QT_ROOT_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$RUNNER_TEMP/bin/grab" --version
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux' && inputs.package
         with:
