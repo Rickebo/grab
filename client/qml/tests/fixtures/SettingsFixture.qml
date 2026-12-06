@@ -7,6 +7,8 @@ QtObject {
     id: fixture
 
     // ---- contract
+    property string provider: "http"
+    property var remote: ({})
     property string serverUrl: ""
     property string token: ""
     property string archiveFormat: "zip"
@@ -36,7 +38,7 @@ QtObject {
             statusKind = "error";
             return;
         }
-        saved = ({ serverUrl: serverUrl, token: token, archiveFormat: archiveFormat, retentionDays: retentionDays });
+        saved = ({ serverUrl: serverUrl, token: token, archiveFormat: archiveFormat, retentionDays: retentionDays, provider: provider, remote: remote });
         status = "Settings saved.";
         statusKind = "success";
     }

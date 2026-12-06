@@ -9,6 +9,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QUrl>
 #include <QVariantMap>
 
@@ -20,6 +21,8 @@ class SettingsController : public QObject
     Q_OBJECT
     Q_PROPERTY(QString serverUrl MEMBER serverUrl NOTIFY changed)
     Q_PROPERTY(QString token MEMBER token NOTIFY changed)
+    Q_PROPERTY(QString provider MEMBER provider NOTIFY changed)
+    Q_PROPERTY(QVariantMap remote MEMBER remote NOTIFY changed)
     Q_PROPERTY(QString archiveFormat MEMBER archiveFormat NOTIFY changed)
     Q_PROPERTY(int retentionDays MEMBER retentionDays NOTIFY changed)
     Q_PROPERTY(QString shortcutCommand READ shortcutCommand CONSTANT)
@@ -30,9 +33,10 @@ class SettingsController : public QObject
 
 public:
     explicit SettingsController(QObject *parent = nullptr);
+    ~SettingsController() override;
 
     QString shortcutCommand() const { return QStringLiteral("grab snip"); }
-    bool busy() const { return reply_ != nullptr || login_ != nullptr; }
+    bool busy() const { return reply_ != nullptr || login_ != nullptr || remoteThread_ != nullptr; }
     QString statusText() const { return status; }
     QString kind() const { return statusKind; }
     QVariantMap serverDetails() const { return serverInfo; }
@@ -50,6 +54,8 @@ private:
     void report(const QString &kind, const QString &message);
 
     QString serverUrl;
+    QString provider;
+    QVariantMap remote;
     QString token;
     QString archiveFormat;
     int retentionDays = 0;
@@ -59,6 +65,7 @@ private:
     QNetworkAccessManager network_;
     QPointer<QNetworkReply> reply_;
     QPointer<LoginRequest> login_;
+    QThread *remoteThread_ = nullptr;
 };
 
 class SnipController : public QObject
@@ -77,12 +84,13 @@ class SnipController : public QObject
 
 public:
     explicit SnipController(QImage frame, Config config, QObject *parent = nullptr);
+    ~SnipController() override;
 
     QUrl imageUrl() const { return QUrl(QStringLiteral("image://frame/source")); }
     int imageWidth() const { return frame_.width(); }
     int imageHeight() const { return frame_.height(); }
     QVariantMap capabilities() const;
-    bool busy() const { return reply_ != nullptr; }
+    bool busy() const { return reply_ != nullptr || remoteThread_ != nullptr; }
     QString statusText() const { return status; }
     QString kind() const { return statusKind; }
     qreal uploadProgress() const { return progress; }
@@ -100,8 +108,11 @@ signals:
 
 private:
     void upload(const QRect &pixels);
+    void uploadRemote(const QString &path);
+    void finishUpload(const QUrl &url, const QString &error);
     void report(const QString &kind, const QString &message);
 
+    QThread *remoteThread_ = nullptr;
     QImage frame_;
     Config config_;
     QTemporaryDir temporary_;

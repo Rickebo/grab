@@ -1,6 +1,7 @@
 #include "controllers.h"
 
 #include "desktop_services.h"
+#include "remote_upload.h"
 #include "upload.h"
 
 #include <QDesktopServices>
@@ -11,6 +12,8 @@
 #include <QTimer>
 #include <QtMath>
 #include <cmath>
+#include <memory>
+#include <utility>
 
 namespace grab {
 
@@ -21,6 +24,17 @@ SettingsController::SettingsController(QObject *parent)
     const auto saved = readConfig(&error);
     serverUrl = saved.serverUrl;
     token = saved.token;
+    provider = saved.provider;
+    remote = {
+        { QStringLiteral("remoteUrl"), saved.remoteUrl },
+        { QStringLiteral("shareBaseUrl"), saved.shareBaseUrl },
+        { QStringLiteral("username"), saved.username },
+        { QStringLiteral("secret"), saved.secret },
+        { QStringLiteral("region"), saved.region },
+        { QStringLiteral("sessionToken"), saved.sessionToken },
+        { QStringLiteral("privateKey"), saved.privateKey },
+        { QStringLiteral("knownHosts"), saved.knownHosts },
+    };
     archiveFormat = saved.archiveFormat;
     retentionDays = saved.retentionDays;
     if (!error.isEmpty()) {
@@ -28,9 +42,30 @@ SettingsController::SettingsController(QObject *parent)
     }
 }
 
+SettingsController::~SettingsController()
+{
+    if (remoteThread_) {
+        remoteThread_->wait();
+    }
+}
+
 Config SettingsController::config() const
 {
-    return { serverUrl, token, archiveFormat, retentionDays };
+    return {
+        .serverUrl = serverUrl,
+        .token = token,
+        .archiveFormat = archiveFormat,
+        .retentionDays = retentionDays,
+        .provider = provider,
+        .remoteUrl = remote.value(QStringLiteral("remoteUrl")).toString(),
+        .shareBaseUrl = remote.value(QStringLiteral("shareBaseUrl")).toString(),
+        .username = remote.value(QStringLiteral("username")).toString(),
+        .secret = remote.value(QStringLiteral("secret")).toString(),
+        .region = remote.value(QStringLiteral("region")).toString(),
+        .sessionToken = remote.value(QStringLiteral("sessionToken")).toString(),
+        .privateKey = remote.value(QStringLiteral("privateKey")).toString(),
+        .knownHosts = remote.value(QStringLiteral("knownHosts")).toString(),
+    };
 }
 
 void SettingsController::save()
@@ -50,7 +85,22 @@ void SettingsController::testConnection()
     }
     QString error;
     serverInfo.clear();
-    reply_ = testServer(network_, config(), &error);
+    const auto destination = config();
+    if (!destination.usesGrabServer()) {
+        auto error = std::make_shared<QString>();
+        remoteThread_ = QThread::create([destination, error] { testRemoteDestination(destination, error.get()); });
+        remoteThread_->setParent(this);
+        connect(remoteThread_, &QThread::finished, this, [this, error] {
+            remoteThread_->deleteLater();
+            remoteThread_ = nullptr;
+            report(error->isEmpty() ? QStringLiteral("success") : QStringLiteral("error"),
+                   error->isEmpty() ? QStringLiteral("Connected to the destination.") : *error);
+        });
+        remoteThread_->start();
+        report(QStringLiteral("testing"), QStringLiteral("Testing connection…"));
+        return;
+    }
+    reply_ = testServer(network_, destination, &error);
     if (!reply_) {
         report(QStringLiteral("error"), error);
         return;
@@ -136,6 +186,14 @@ SnipController::SnipController(QImage frame, Config config, QObject *parent)
 {
 }
 
+SnipController::~SnipController()
+{
+    if (remoteThread_) {
+        remoteThread_->requestInterruption();
+        remoteThread_->wait();
+    }
+}
+
 QVariantMap SnipController::capabilities() const
 {
     return {
@@ -180,6 +238,11 @@ void SnipController::cancel()
         reply_->abort();
         return;
     }
+    if (remoteThread_) {
+        aborting_ = true;
+        remoteThread_->requestInterruption();
+        return;
+    }
     emit closed(!resultUrl.isEmpty());
 }
 
@@ -213,13 +276,17 @@ void SnipController::upload(const QRect &pixels)
         report(QStringLiteral("error"), QStringLiteral("Could not save the selected capture."));
         return;
     }
+    progress = -1;
+    if (!config_.usesGrabServer()) {
+        uploadRemote(path);
+        return;
+    }
     QString error;
     reply_ = sendUpload(network_, config_, path, &error);
     if (!reply_) {
         report(QStringLiteral("error"), error);
         return;
     }
-    progress = -1;
     connect(reply_, &QNetworkReply::uploadProgress, this, [this](qint64 completed, qint64 total) {
         if (total > 0) {
             progress = qreal(completed) / qreal(total);
@@ -230,23 +297,57 @@ void SnipController::upload(const QRect &pixels)
         auto *reply = reply_.data();
         reply_.clear();
         reply->deleteLater();
-        progress = -1;
-        if (aborting_) {
-            aborting_ = false;
-            report(QStringLiteral("idle"), QStringLiteral("Upload canceled."));
-            return;
-        }
         QString error;
         const QUrl url = uploadUrl(reply, &error);
-        if (!error.isEmpty()) {
-            report(QStringLiteral("error"), error);
-            return;
-        }
-        resultUrl = url.toString(QUrl::FullyEncoded);
-        QTextStream(stdout) << resultUrl << Qt::endl;
-        retryCopy();
+        finishUpload(url, error);
     });
     report(QStringLiteral("uploading"), QStringLiteral("Uploading screenshot…"));
+}
+
+void SnipController::uploadRemote(const QString &path)
+{
+    auto outcome = std::make_shared<std::pair<QUrl, QString>>();
+    remoteThread_ = QThread::create([this, destination = config_, path, outcome] {
+        int lastPercent = -1;
+        outcome->first = uploadToRemote(destination, path, &outcome->second, [&](qint64 completed, qint64 total) {
+            if (total > 0) {
+                const auto percent = int(qreal(completed) / qreal(total) * 100);
+                if (percent != lastPercent) {
+                    lastPercent = percent;
+                    QMetaObject::invokeMethod(this, [this, percent] {
+                        progress = qreal(percent) / 100;
+                        emit changed();
+                    }, Qt::QueuedConnection);
+                }
+            }
+            return !QThread::currentThread()->isInterruptionRequested();
+        });
+    });
+    remoteThread_->setParent(this);
+    connect(remoteThread_, &QThread::finished, this, [this, outcome] {
+        remoteThread_->deleteLater();
+        remoteThread_ = nullptr;
+        finishUpload(outcome->first, outcome->second);
+    });
+    remoteThread_->start();
+    report(QStringLiteral("uploading"), QStringLiteral("Uploading screenshot…"));
+}
+
+void SnipController::finishUpload(const QUrl &url, const QString &error)
+{
+    progress = -1;
+    if (aborting_) {
+        aborting_ = false;
+        report(QStringLiteral("idle"), QStringLiteral("Upload canceled."));
+        return;
+    }
+    if (!error.isEmpty()) {
+        report(QStringLiteral("error"), error);
+        return;
+    }
+    resultUrl = url.toString(QUrl::FullyEncoded);
+    QTextStream(stdout) << resultUrl << Qt::endl;
+    retryCopy();
 }
 
 void SnipController::report(const QString &kind, const QString &message)

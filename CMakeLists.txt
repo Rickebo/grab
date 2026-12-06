@@ -10,6 +10,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Network)
 find_package(LibArchive REQUIRED)
+find_package(CURL 7.75 REQUIRED)
 
 qt_standard_project_setup(REQUIRES 6.8)
 
@@ -18,10 +19,11 @@ add_library(grab-core STATIC
     client/core/config.cpp
     client/core/desktop_services.cpp
     client/core/login.cpp
+    client/core/remote_upload.cpp
     client/core/upload.cpp
 )
 target_include_directories(grab-core PUBLIC client/core)
-target_link_libraries(grab-core PUBLIC Qt6::Core Qt6::Network PRIVATE LibArchive::LibArchive)
+target_link_libraries(grab-core PUBLIC Qt6::Core Qt6::Network PRIVATE LibArchive::LibArchive CURL::libcurl)
 
 add_executable(grab client/cli/main.cpp)
 target_link_libraries(grab PRIVATE grab-core)

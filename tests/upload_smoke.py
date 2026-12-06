@@ -42,11 +42,11 @@ def wait_for_server(server, url):
     raise RuntimeError("local server failed to start")
 
 
-def upload(grab, path, env, url):
+def upload(grab, path, env, url, share_path="/s/"):
     link = subprocess.check_output(
         [grab, "upload", "--", str(path)], env=env, text=True, timeout=20
     ).strip()
-    if not link.startswith(url + "/s/"):
+    if not link.startswith(url + share_path):
         raise AssertionError(f"unexpected share URL: {link}")
     return link
 

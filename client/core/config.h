@@ -11,6 +11,17 @@ struct Config {
     QString token;
     QString archiveFormat = QStringLiteral("zip");
     int retentionDays = 0;
+    QString provider = QStringLiteral("http");
+    QString remoteUrl;
+    QString shareBaseUrl;
+    QString username;
+    QString secret;
+    QString region = QStringLiteral("us-east-1");
+    QString sessionToken;
+    QString privateKey;
+    QString knownHosts;
+
+    bool usesGrabServer() const { return provider == QStringLiteral("http"); }
 };
 
 Config readConfig(QString *error);
