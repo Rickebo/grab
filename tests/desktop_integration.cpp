@@ -1,5 +1,6 @@
 #include "controllers.h"
 #include "frame_provider.h"
+#include "history.h"
 
 #include <QDesktopServices>
 #include <QEventLoop>
@@ -31,6 +32,11 @@ public:
     Q_INVOKABLE QObject *openSettings(QObject *scope)
     {
         return new grab::SettingsController(scope);
+    }
+
+    Q_INVOKABLE QObject *openHistory(QObject *scope)
+    {
+        return new grab::HistoryController(scope);
     }
 
     Q_INVOKABLE QObject *openSnip(QObject *scope)

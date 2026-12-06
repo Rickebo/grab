@@ -3,6 +3,7 @@
 #include "controllers.h"
 #include "desktop_services.h"
 #include "frame_provider.h"
+#include "history.h"
 
 #ifdef Q_OS_LINUX
 #include "window_portal.h"
@@ -18,6 +19,7 @@
 #include <QTimer>
 #include <functional>
 #include <memory>
+#include <vector>
 
 namespace {
 
@@ -50,15 +52,42 @@ int main(int argc, char **argv)
     canCaptureWindow = grab::portalWindowCaptureAvailable();
 #endif
     const auto command = app.arguments().value(1);
-    if (command == QStringLiteral("settings")) {
-        QQmlApplicationEngine engine;
-        grab::SettingsController controller(nullptr, canCaptureWindow);
-        auto *window = openWindow(engine, QStringLiteral("SettingsWindow"), controller);
-        if (!window) {
-            return 1;
-        }
-        window->show();
-        return app.exec();
+    if (command == QStringLiteral("settings") || command == QStringLiteral("history")) {
+        grab::SettingsController settings(nullptr, canCaptureWindow);
+        grab::HistoryController history;
+        QQmlApplicationEngine settingsEngine;
+        QQmlApplicationEngine historyEngine;
+        QQuickWindow *settingsWindow = nullptr;
+        QQuickWindow *historyWindow = nullptr;
+        const auto showSettings = [&] {
+            if (!settingsWindow) {
+                settingsWindow = openWindow(settingsEngine, QStringLiteral("SettingsWindow"), settings);
+            }
+            if (!settingsWindow) {
+                return false;
+            }
+            settingsWindow->show();
+            settingsWindow->raise();
+            settingsWindow->requestActivate();
+            return true;
+        };
+        const auto showHistory = [&] {
+            if (!historyWindow) {
+                historyWindow = openWindow(historyEngine, QStringLiteral("HistoryWindow"), history);
+            }
+            if (!historyWindow) {
+                return false;
+            }
+            historyWindow->show();
+            historyWindow->raise();
+            historyWindow->requestActivate();
+            history.refresh();
+            return true;
+        };
+        QObject::connect(&settings, &grab::SettingsController::uploadsRequested, &app, showHistory);
+        QObject::connect(&history, &grab::HistoryController::settingsRequested, &app, showSettings);
+        const bool opened = command == QStringLiteral("settings") ? showSettings() : showHistory();
+        return opened ? app.exec() : 1;
     }
 
     QString error;
@@ -73,57 +102,90 @@ int main(int argc, char **argv)
 
     app.setQuitOnLastWindowClosed(false);
     QPointer<QScreen> screen = grab::captureScreen();
-    QPointer<QQuickWindow> window;
-    std::unique_ptr<QQmlApplicationEngine> preview;
+    std::vector<std::unique_ptr<QQmlApplicationEngine>> previews;
+    QList<QPointer<QQuickWindow>> windows;
+    QList<QPointer<QQuickWindow>> suspended;
     std::function<void()> chooseWindow;
-    const auto showFrame = [&](const QImage &frame, bool windowSource) {
-        preview = std::make_unique<QQmlApplicationEngine>();
-        auto *controller = new grab::SnipController(frame, config, preview.get());
-        controller->setWindowOptions(canCaptureWindow, windowSource);
-        preview->addImageProvider(QStringLiteral("frame"), new grab::FrameProvider(frame));
-        window = openWindow(*preview, QStringLiteral("SnipWindow"), *controller);
-        if (!window) {
-            app.exit(1);
-            return;
-        }
-        QObject::connect(controller, &grab::SnipController::closed, &app, &QCoreApplication::quit);
-        QObject::connect(controller, &grab::SnipController::windowRequested, &app, [&] {
-            if (chooseWindow) {
-                chooseWindow();
+    const auto showFrames = [&](const QList<grab::DisplayFrame> &frames, bool windowSource) {
+        windows.clear();
+        previews.clear();
+        for (const auto &frame : frames) {
+            auto preview = std::make_unique<QQmlApplicationEngine>();
+            auto *controller = new grab::SnipController(frame.image, config, preview.get());
+            controller->setWindowOptions(canCaptureWindow, windowSource);
+            preview->addImageProvider(QStringLiteral("frame"), new grab::FrameProvider(frame.image));
+            auto *window = openWindow(*preview, QStringLiteral("SnipWindow"), *controller);
+            if (!window) {
+                app.exit(1);
+                return;
             }
-        });
-        if (screen) {
-            window->setScreen(screen);
+            QObject::connect(controller, &grab::SnipController::closed, &app, &QCoreApplication::quit);
+            QObject::connect(controller, &grab::SnipController::windowRequested, &app, [&, window] {
+                if (chooseWindow) {
+                    screen = window->screen();
+                    chooseWindow();
+                }
+            });
+            QObject::connect(controller, &grab::SnipController::changed, &app, [&, window, controller] {
+                if (controller->busy()) {
+                    for (const auto &other : windows) {
+                        if (other && other != window) {
+                            other->hide();
+                        }
+                    }
+                }
+            });
+            if (frame.screen) {
+                window->setScreen(frame.screen);
+                window->setGeometry(frame.screen->geometry());
+            }
+            windows.append(window);
+            previews.push_back(std::move(preview));
         }
-        window->showFullScreen();
+        for (const auto &window : windows) {
+            window->showFullScreen();
+        }
     };
 
 #ifdef Q_OS_LINUX
     if (canCaptureWindow) {
         chooseWindow = [&] {
-            if (window) {
-                window->hide();
+            suspended.clear();
+            for (const auto &window : windows) {
+                if (window && window->isVisible()) {
+                    suspended.append(window);
+                    window->hide();
+                }
             }
             auto *picker = new grab::WindowPortal(&app);
             QObject::connect(picker, &grab::WindowPortal::captured, &app, [&, picker](const QImage &image) {
                 picker->deleteLater();
-                showFrame(image, true);
+                suspended.clear();
+                showFrames({{screen, image}}, true);
             });
-            QObject::connect(picker, &grab::WindowPortal::failed, &app, [&, picker](const QString &message) {
+            const auto restore = [&] {
+                for (const auto &window : suspended) {
+                    if (window) {
+                        window->showFullScreen();
+                    }
+                }
+                suspended.clear();
+            };
+            QObject::connect(picker, &grab::WindowPortal::failed, &app, [&, picker, restore](const QString &message) {
                 picker->deleteLater();
                 reportError(message);
-                if (window) {
-                    window->showFullScreen();
-                } else {
+                if (suspended.isEmpty()) {
                     app.exit(1);
+                } else {
+                    restore();
                 }
             });
-            QObject::connect(picker, &grab::WindowPortal::cancelled, &app, [&, picker] {
+            QObject::connect(picker, &grab::WindowPortal::cancelled, &app, [&, picker, restore] {
                 picker->deleteLater();
-                if (window) {
-                    window->showFullScreen();
-                } else {
+                if (suspended.isEmpty()) {
                     app.quit();
+                } else {
+                    restore();
                 }
             });
             // Let the overlay's surface unmap before the desktop lists windows.
@@ -142,8 +204,8 @@ int main(int argc, char **argv)
     }
 
     grab::CaptureRequest capture(screen);
-    QObject::connect(&capture, &grab::CaptureRequest::captured, &app, [&](const QImage &frame) {
-        showFrame(frame, false);
+    QObject::connect(&capture, &grab::CaptureRequest::captured, &app, [&](const QList<grab::DisplayFrame> &frames) {
+        showFrames(frames, false);
     });
     QObject::connect(&capture, &grab::CaptureRequest::failed, &app, [&](const QString &message) {
         reportError(message);

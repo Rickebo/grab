@@ -68,17 +68,22 @@ int main(int argc, char **argv)
         usleep(200000);
         if (strcmp(argv[1], "activate") == 0)
             key(KEY_ENTER);
+    } else if (strcmp(argv[1], "move") == 0) {
+        if (argc != 4)
+            return 2;
+        move(atoi(argv[2]), atoi(argv[3]));
     } else {
         if (strcmp(argv[1], "display") == 0) {
             key(KEY_D);
         } else {
-            move(140, 180);
+            int offset = strcmp(argv[1], "second-region") == 0 ? 960 : 0;
+            move(offset + 140, 180);
             wl_display_roundtrip(display);
             // Qt binds the new seat pointer and receives enter before it can receive a press.
             usleep(200000);
             org_kde_kwin_fake_input_button(input, BTN_LEFT, 1);
             wl_display_roundtrip(display);
-            move(340, 330);
+            move(offset + 340, 330);
             org_kde_kwin_fake_input_button(input, BTN_LEFT, 0);
         }
         wl_display_roundtrip(display);

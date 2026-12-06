@@ -96,3 +96,8 @@ The OIDC client secret belongs on the server. Grab sessions last 24 hours by
 default. Set `-oidc-session-lifetime` or the Helm value above to change this.
 Configure `GRAB_TOKEN` or Helm's `existingSecret` as well if you need static
 token uploads.
+
+Upload history and deletion are scoped to the signed-in account. When upgrading
+from Grab 0.2, sign in again to create a session with an account identity.
+Existing public links remain valid until expiry. Use the static server token
+to manage shares created before the upgrade.

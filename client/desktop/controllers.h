@@ -50,9 +50,11 @@ public:
     Q_INVOKABLE void signIn();
     Q_INVOKABLE void cancelSignIn();
     Q_INVOKABLE void signOut();
+    Q_INVOKABLE void openUploads() { emit uploadsRequested(); }
 
 signals:
     void changed();
+    void uploadsRequested();
 
 private:
     Config config() const;

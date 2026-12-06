@@ -55,6 +55,7 @@ def clipboard():
 
 
 def snip(working, input_driver, url, mode, size):
+    subprocess.run([input_driver, "move", "140", "180"], check=True, timeout=3)
     with background(["grab", "snip"], working / f"{mode}.log",
                     env={**os.environ, "WAYLAND_DEBUG": "client"}) as child:
         deadline = time.monotonic() + 18
@@ -85,6 +86,7 @@ def accessible_named(parent, name):
 
 
 def dolphin_upload(working, input_driver, url):
+    subprocess.run([input_driver, "move", "140", "180"], check=True, timeout=3)
     bus_args = ["gdbus", "call", "--session", "--dest", "org.a11y.Bus", "--object-path", "/org/a11y/bus"]
     raw_address = subprocess.check_output(bus_args + ["--method", "org.a11y.Bus.GetAddress"], text=True, timeout=5)
     address, = ast.literal_eval(raw_address)
@@ -97,12 +99,12 @@ def dolphin_upload(working, input_driver, url):
         activate_dolphin_menu(working, input_driver, url)
 
 
-def screen_text_position(screenshot, target):
+def screen_text_position(screenshot, target, page_mode="11"):
     # Some Wayland dialogs and popups are missing from the accessibility tree.
     screenshot.unlink(missing_ok=True)
     subprocess.run(["spectacle", "--background", "--nonotify", "--output", screenshot],
                    check=True, timeout=8, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    text = subprocess.check_output(["tesseract", screenshot, "stdout", "--psm", "11", "tsv"], text=True,
+    text = subprocess.check_output(["tesseract", screenshot, "stdout", "--psm", page_mode, "tsv"], text=True,
                                    timeout=5, stderr=subprocess.DEVNULL)
     words = [entry for entry in csv.DictReader(io.StringIO(text), delimiter="\t") if entry["text"].strip()]
     for _, line in groupby(words, key=lambda row: (row["block_num"], row["par_num"], row["line_num"])):
@@ -140,7 +142,7 @@ def activate_dolphin_menu(working, input_driver, url):
         center = (str(box.x + box.width // 2), str(box.y + box.height // 2))
         subprocess.run([input_driver, "menu", *center], check=True, timeout=3)
         time.sleep(0.35)
-        position = screen_text_position(working / "dolphin-menu.png", ["upload", "and", "copy", "link"])
+        position = screen_text_position(working / "dolphin-menu.png", ["upload", "and", "copy", "link"], page_mode="6")
         assert position, "Dolphin did not show the installed upload action"
         subprocess.run([input_driver, "activate", *position], check=True, timeout=3)
 
@@ -199,7 +201,7 @@ def wayland_session(working, input_driver, grabd, window_fixture):
                 pipewire_socket = pathlib.Path(os.environ["XDG_RUNTIME_DIR"]) / "pipewire-0"
                 wait_for(pipewire_socket.is_socket, "PipeWire did not create its socket")
                 session.enter_context(background(["wireplumber"], working / "wireplumber.log"))
-            with background(["kwin_wayland", "--virtual", "--width", "960", "--height", "640",
+            with background(["kwin_wayland", "--virtual", "--width", "960", "--height", "640", "--output-count", "2",
                              "--socket", os.environ["WAYLAND_DISPLAY"], "--no-lockscreen"], working / "kwin.log",
                             env=kwin_env):
                 socket = pathlib.Path(os.environ["XDG_RUNTIME_DIR"]) / os.environ["WAYLAND_DISPLAY"]
@@ -217,6 +219,7 @@ def wayland_session(working, input_driver, grabd, window_fixture):
                     if window_fixture:
                         covered_window(working, input_driver, url, window_fixture)
                     snip(working, input_driver, url, "region", (200, 150))
+                    snip(working, input_driver, url, "second-region", (200, 150))
                     snip(working, input_driver, url, "display", (960, 640))
                     dolphin_upload(working, input_driver, url)
     except Exception:

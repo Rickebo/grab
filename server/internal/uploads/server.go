@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"mime"
@@ -73,14 +72,7 @@ func Open(config Config) (*Server, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS uploads (
-		id TEXT PRIMARY KEY NOT NULL,
-		name TEXT NOT NULL,
-		content_type TEXT NOT NULL,
-		expires_at INTEGER NOT NULL
-	);
-	CREATE INDEX IF NOT EXISTS uploads_expiry ON uploads (expires_at, id)`)
-	if err != nil {
+	if err := createSchema(db); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -94,16 +86,17 @@ func Open(config Config) (*Server, error) {
 		return nil, err
 	}
 	if provider != nil {
-		if err := server.setupLogin(); err != nil {
-			db.Close()
-			return nil, err
-		}
+		server.handlers.HandleFunc("GET /auth/login", server.startLogin)
+		server.handlers.HandleFunc("GET /auth/callback", server.finishLogin)
+		server.handlers.HandleFunc("POST /api/v1/auth/session", server.exchangeGrant)
 	}
 	server.handlers.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	server.handlers.HandleFunc("GET /api/v1/status", server.requireToken(server.status))
 	server.handlers.HandleFunc("POST /api/v1/uploads", server.requireToken(server.upload))
+	server.handlers.HandleFunc("GET /api/v1/uploads", server.requireToken(server.history))
+	server.handlers.HandleFunc("DELETE /api/v1/uploads/{id}", server.requireToken(server.deleteShare))
 	server.handlers.HandleFunc("GET /s/{id}", server.share)
 	return server, nil
 }
@@ -117,29 +110,29 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.handlers.ServeHTTP(w, r)
 }
 
-func (s *Server) requireToken(handler http.HandlerFunc) http.HandlerFunc {
+func (s *Server) requireToken(handler func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		digest := sha256.Sum256([]byte(r.Header.Get("Authorization")))
 		if strings.TrimSpace(s.config.Token) != "" && subtle.ConstantTimeCompare(digest[:], s.token[:]) == 1 {
-			handler(w, r)
+			handler(w, r, staticOwner)
 			return
 		}
-		valid, err := s.validSession(r.Context(), r.Header.Get("Authorization"))
+		owner, err := s.sessionOwner(r.Context(), r.Header.Get("Authorization"))
 		if err != nil {
 			fail(w, "verify upload session", err)
 			return
 		}
-		if !valid {
+		if owner == "" {
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			writeError(w, http.StatusUnauthorized, "valid upload token required")
 			return
 		}
-		handler(w, r)
+		handler(w, r, owner)
 	}
 }
 
-func (s *Server) status(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) status(w http.ResponseWriter, _ *http.Request, _ string) {
 	writeJSON(w, http.StatusOK, map[string]int64{
 		"default_retention_seconds": int64(s.config.DefaultRetention / time.Second),
 		"max_retention_seconds":     int64(s.config.MaxRetention / time.Second),
@@ -147,7 +140,7 @@ func (s *Server) status(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
-func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
+func (s *Server) upload(w http.ResponseWriter, r *http.Request, owner string) {
 	name := r.URL.Query().Get("name")
 	if name == "" || name == "." || name == ".." || len(name) > 1024 ||
 		strings.ContainsAny(name, "/\\") || strings.ContainsAny(name, "\x00\r\n") {
@@ -215,8 +208,8 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	expires := s.clock().Add(retention).UTC().Truncate(time.Second)
 	contentType := http.DetectContentType(header[:readBytes])
 	if _, err := s.db.ExecContext(r.Context(),
-		"INSERT INTO uploads (id, name, content_type, expires_at) VALUES (?, ?, ?, ?)",
-		id, name, contentType, expires.Unix()); err != nil {
+		"INSERT INTO uploads (id, name, content_type, expires_at, owner) VALUES (?, ?, ?, ?, ?)",
+		id, name, contentType, expires.Unix(), owner); err != nil {
 		os.Remove(object)
 		fail(w, "index upload", err)
 		return
@@ -304,11 +297,7 @@ func (s *Server) Expire(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := os.Remove(filepath.Join(s.objects, id)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			failures = append(failures, fmt.Errorf("remove expired object %s: %w", id, err))
-			continue
-		}
-		if _, err := s.db.ExecContext(ctx, "DELETE FROM uploads WHERE id = ?", id); err != nil {
+		if err := s.removeShare(ctx, id); err != nil {
 			failures = append(failures, err)
 		}
 	}

@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=grab
-Comment=Configure screenshot and file uploads
-Exec=grab settings
+Comment=Manage uploads and capture settings
+Exec=grab history
 Icon=folder-upload
 Categories=Utility;
 Terminal=false

@@ -102,38 +102,6 @@ func secureLoginURL(address *url.URL) bool {
 		(address.Scheme == "http" && (host == "localhost" || net.ParseIP(host).IsLoopback())))
 }
 
-func (s *Server) setupLogin() error {
-	_, err := s.db.Exec(`
-		CREATE TABLE IF NOT EXISTS oidc_logins (
-			state TEXT PRIMARY KEY NOT NULL,
-			port INTEGER NOT NULL,
-			client_state TEXT NOT NULL,
-			challenge TEXT NOT NULL,
-			nonce TEXT NOT NULL,
-			verifier TEXT NOT NULL,
-			expires_at INTEGER NOT NULL
-		);
-		CREATE TABLE IF NOT EXISTS oidc_grants (
-			digest TEXT PRIMARY KEY NOT NULL,
-			challenge TEXT NOT NULL,
-			expires_at INTEGER NOT NULL
-		);
-		CREATE TABLE IF NOT EXISTS oidc_sessions (
-			digest TEXT PRIMARY KEY NOT NULL,
-			expires_at INTEGER NOT NULL
-		);
-		CREATE INDEX IF NOT EXISTS oidc_logins_expiry ON oidc_logins (expires_at);
-		CREATE INDEX IF NOT EXISTS oidc_grants_expiry ON oidc_grants (expires_at);
-		CREATE INDEX IF NOT EXISTS oidc_sessions_expiry ON oidc_sessions (expires_at);`)
-	if err != nil {
-		return err
-	}
-	s.handlers.HandleFunc("GET /auth/login", s.startLogin)
-	s.handlers.HandleFunc("GET /auth/callback", s.finishLogin)
-	s.handlers.HandleFunc("POST /api/v1/auth/session", s.exchangeGrant)
-	return nil
-}
-
 func loginHeaders(w http.ResponseWriter) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
@@ -186,12 +154,12 @@ func (s *Server) finishLogin(w http.ResponseWriter, r *http.Request) {
 	values := url.Values{"state": {clientState}}
 	ctx, cancel := context.WithTimeout(oidc.ClientContext(r.Context(), providerHTTP), 15*time.Second)
 	defer cancel()
-	if code := query.Get("code"); code == "" || !s.verifyLogin(ctx, code, verifier, nonce) {
+	if owner := s.verifyLogin(ctx, query.Get("code"), verifier, nonce); owner == "" {
 		values.Set("error", "sign_in_failed")
 	} else {
 		grant := oauth2.GenerateVerifier()
-		_, err := s.db.ExecContext(r.Context(), "INSERT INTO oidc_grants VALUES (?, ?, ?)",
-			oauth2.S256ChallengeFromVerifier(grant), challenge, s.clock().Add(grantLifetime).Unix())
+		_, err := s.db.ExecContext(r.Context(), "INSERT INTO oidc_grants (digest, challenge, expires_at, owner) VALUES (?, ?, ?, ?)",
+			oauth2.S256ChallengeFromVerifier(grant), challenge, s.clock().Add(grantLifetime).Unix(), owner)
 		if err != nil {
 			fail(w, "create OIDC grant", err)
 			return
@@ -202,27 +170,34 @@ func (s *Server) finishLogin(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, callback.String(), http.StatusSeeOther)
 }
 
-func (s *Server) verifyLogin(ctx context.Context, code, verifier, nonce string) bool {
+func (s *Server) verifyLogin(ctx context.Context, code, verifier, nonce string) string {
+	if code == "" {
+		return ""
+	}
 	token, err := s.oidc.oauth.Exchange(ctx, code, oauth2.VerifierOption(verifier))
 	if err != nil {
 		slog.Warn("OIDC code exchange failed")
-		return false
+		return ""
 	}
 	raw, _ := token.Extra("id_token").(string)
 	identity, err := s.oidc.verifier.Verify(ctx, raw)
 	if err != nil {
 		slog.Warn("OIDC identity verification failed")
-		return false
+		return ""
 	}
 	var claims struct {
 		AuthorizedParty string `json:"azp"`
 	}
 	if err := identity.Claims(&claims); err != nil {
-		return false
+		return ""
 	}
 	client := s.oidc.oauth.ClientID
-	return identity.Subject != "" && identity.Nonce == nonce &&
-		(claims.AuthorizedParty == client || (claims.AuthorizedParty == "" && len(identity.Audience) == 1))
+	if identity.Subject == "" || identity.Nonce != nonce ||
+		(claims.AuthorizedParty != client && (claims.AuthorizedParty != "" || len(identity.Audience) != 1)) {
+		return ""
+	}
+	digest := sha256.Sum256([]byte(identity.Issuer + "\x00" + identity.Subject))
+	return fmt.Sprintf("oidc:%x", digest)
 }
 
 func (s *Server) exchangeGrant(w http.ResponseWriter, r *http.Request) {
@@ -246,10 +221,10 @@ func (s *Server) exchangeGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	var grant string
+	var owner string
 	err = tx.QueryRowContext(r.Context(), `DELETE FROM oidc_grants
-		WHERE digest = ? AND challenge = ? AND expires_at > ? RETURNING digest`,
-		oauth2.S256ChallengeFromVerifier(input.Code), oauth2.S256ChallengeFromVerifier(input.Verifier), now.Unix()).Scan(&grant)
+		WHERE digest = ? AND challenge = ? AND expires_at > ? AND owner <> '' RETURNING owner`,
+		oauth2.S256ChallengeFromVerifier(input.Code), oauth2.S256ChallengeFromVerifier(input.Verifier), now.Unix()).Scan(&owner)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusUnauthorized, "invalid or expired sign-in grant")
 		return
@@ -258,8 +233,8 @@ func (s *Server) exchangeGrant(w http.ResponseWriter, r *http.Request) {
 		fail(w, "consume OIDC grant", err)
 		return
 	}
-	if _, err := tx.ExecContext(r.Context(), "INSERT INTO oidc_sessions VALUES (?, ?)",
-		oauth2.S256ChallengeFromVerifier(token), expiry.Unix()); err != nil {
+	if _, err := tx.ExecContext(r.Context(), "INSERT INTO oidc_sessions (digest, expires_at, owner) VALUES (?, ?, ?)",
+		oauth2.S256ChallengeFromVerifier(token), expiry.Unix(), owner); err != nil {
 		fail(w, "create OIDC session", err)
 		return
 	}
@@ -270,16 +245,19 @@ func (s *Server) exchangeGrant(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"token": token, "expires_at": expiry.Unix()})
 }
 
-func (s *Server) validSession(ctx context.Context, authorization string) (bool, error) {
+func (s *Server) sessionOwner(ctx context.Context, authorization string) (string, error) {
 	token, bearer := strings.CutPrefix(authorization, "Bearer ")
 	if s.oidc == nil || !bearer || !validVerifier(token) {
-		return false, nil
+		return "", nil
 	}
-	var valid int
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM oidc_sessions
-		WHERE digest = ? AND expires_at > ?)`,
-		oauth2.S256ChallengeFromVerifier(token), s.clock().Unix()).Scan(&valid)
-	return valid == 1, err
+	var owner string
+	err := s.db.QueryRowContext(ctx, `SELECT owner FROM oidc_sessions
+		WHERE digest = ? AND expires_at > ?`,
+		oauth2.S256ChallengeFromVerifier(token), s.clock().Unix()).Scan(&owner)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return owner, err
 }
 
 func (s *Server) expireLogins(ctx context.Context) error {
