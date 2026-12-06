@@ -7,6 +7,7 @@ spec:
     app: authentik
   ports:
     - port: 9443
+      targetPort: 9445
 ---
 apiVersion: v1
 kind: Pod
@@ -39,6 +40,11 @@ spec:
       image: ghcr.io/goauthentik/server:2026.11.0
       args: [worker]
       envFrom: *env
+      env:
+        - name: AUTHENTIK_LISTEN__HTTP
+          value: "127.0.0.1:9001"
+        - name: AUTHENTIK_LISTEN__METRICS
+          value: "127.0.0.1:9301"
       volumeMounts:
         - name: config
           mountPath: /blueprints/custom/grab.yaml
