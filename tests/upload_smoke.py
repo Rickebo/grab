@@ -96,6 +96,13 @@ def wait_until_expired(link):
     raise AssertionError("the short-lived upload remains available")
 
 
+def post_upload(url, payload, query, token=TEST_TOKEN):
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    request = urllib.request.Request(url + "/api/v1/uploads?" + query, data=payload, headers=headers)
+    with urllib.request.urlopen(request, timeout=3) as response:
+        return json.load(response)["url"]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--grab", required=True, type=lambda s: str(pathlib.Path(s).resolve()))
@@ -154,12 +161,7 @@ def main():
                 assert archive.getinfo("test folder/empty/").is_dir()
                 assert "test folder/linked.txt" not in archive.namelist()
 
-            request = urllib.request.Request(
-                url + "/api/v1/uploads?name=short.txt&retention_seconds=4", data=b"temporary",
-                headers={"Authorization": f"Bearer {TEST_TOKEN}"},
-            )
-            with urllib.request.urlopen(request, timeout=3) as response:
-                short_link = json.load(response)["url"]
+            short_link = post_upload(url, b"temporary", "name=short.txt&retention_seconds=4")
             short_object = data / "objects" / short_link.rsplit("/", 1)[-1]
             assert read_url(short_link)[0] == b"temporary"
             assert short_object.is_file()

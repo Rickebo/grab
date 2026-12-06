@@ -80,11 +80,31 @@ to your PATH. To enable the Dolphin action from an extracted archive, install
 `share/kio/servicemenus/grab-upload.desktop` as an executable file in
 `~/.local/share/kio/servicemenus`.
 
-GitHub Actions runs the QML interaction suite and a CLI-to-server HTTP smoke
-test on Linux, macOS, and Windows. Plasma portal and compositor behavior also
-need a desktop-session test. Use conventional commits. Release-worthy
-changes on `main` trigger the GitHub release and publish matching image and
-Helm chart versions to GHCR.
+## Testing
+
+- Linux, macOS, and Windows runners test the QML interactions and use the
+  production desktop controllers against a running Go server. They sign in
+  with an upload token, save settings, and compare the downloaded snips to the
+  selected source pixels. The CLI smoke test extracts both archive formats and
+  checks share expiry, disk cleanup, and persistence across a server restart.
+- The KDE Wayland runner tests the installed binaries in a virtual Plasma
+  session, including portal capture, the clipboard, and the Dolphin action.
+- The Kubernetes smoke test installs the chart on a disposable kind cluster.
+  It exercises authentication, public download, retention, and persistence
+  across pod replacement. Release CI also deploys the image and chart that
+  were pushed to GHCR.
+
+Run the desktop/backend integration suite locally with Python 3.14 after
+building the desktop and server binaries.
+
+```sh
+(cd server && go build -o ../build/grabd ./cmd/grabd)
+python3 tests/upload_smoke.py --grab build/grab --grabd build/grabd \
+  --desktop-test build/grab-desktop-integration
+```
+
+Use conventional commits. Release-worthy changes on `main` trigger the GitHub
+release and publish matching image and Helm chart versions to GHCR.
 
 Run the [interactive UI prototype](design/prototype/README.md) to try the
 snip and settings flows. The [UX test records](design/ux-tests/) include the

@@ -109,6 +109,43 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache: false
       - uses: azure/setup-helm@v4
       - run: helm lint packaging/helm/grab --set publicUrl=https://grab.example --set existingSecret=grab-token
-      - run: docker build -t grab-test server
+      - run: docker build -t grab-test:ci server
+      - name: Install kind
+        run: go install sigs.k8s.io/kind@v0.30.0
+      - name: Test Helm install, authenticated upload and persistence across pod replacement
+        run: python3 tests/kubernetes_smoke.py --chart packaging/helm/grab --image grab-test:ci --load
+
+  kde-wayland:
+    name: KDE Wayland desktop
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - name: Install Plasma and Qt dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            kwin-wayland dolphin kde-spectacle tesseract-ocr xdg-desktop-portal xdg-desktop-portal-kde \
+            dbus-daemon libglib2.0-bin \
+            libgl1-mesa-dri plasma-wayland-protocols libwayland-dev wl-clipboard \
+            qt6-base-dev qt6-declarative-dev qt6-wayland libarchive-dev libxkbcommon-dev \
+            qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+            qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript \
+            at-spi2-core gir1.2-atspi-2.0 python3-gi
+      - name: Build and install grab
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build build --parallel
+          cmake --install build --prefix "$PWD/install"
+          (cd server && go build -o ../build/grabd ./cmd/grabd)
+      - name: Test the portal, snipper, clipboard and Dolphin action
+        run: /usr/bin/python3 tests/kde_smoke.py --grabd build/grabd --install install
