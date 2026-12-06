@@ -18,6 +18,21 @@ Item {
         }
     }
 
+    Component {
+        id: historyComponent
+        HistoryWindow {}
+    }
+
+    Component {
+        id: uploadProgress
+        QtObject {
+            property bool busy: false
+            property real progress: 0.6
+            property int imageWidth: 640
+            property int imageHeight: 480
+        }
+    }
+
     TestCase {
         name: "DesktopWithGoServer"
         when: windowShown
@@ -85,14 +100,30 @@ Item {
             compare(reopened.retentionDays, 2);
         }
 
-        function test_upload_data() {
+        function test_progress_waits_for_share_link() {
+            const controller = createTemporaryObject(uploadProgress, harness);
+            const window = createTemporaryObject(snipComponent, harness, { controller });
+            show(window);
+            controller.busy = true;
+            const progress = child(window, "progress");
+            const label = child(window, "uploadLabel");
+            compare(progress.value, 0.6);
+            compare(label.text, "Uploading… 60%");
+
+            controller.progress = 1;
+            verify(progress.indeterminate);
+            compare(label.text, "Waiting for share link…");
+            window.hide();
+        }
+
+        function test_upload_and_delete_data() {
             return [
                 { tag: "region", x: 80, y: 120, w: 200, h: 150 },
                 { tag: "display", x: 0, y: 0, w: 640, h: 480 }
             ];
         }
 
-        function test_upload(data) {
+        function test_upload_and_delete(data) {
             const controller = integration.openSnip(harness);
             verify(controller !== null);
             const window = createTemporaryObject(snipComponent, harness, { controller });
@@ -117,6 +148,35 @@ Item {
             tryCompare(controller, "statusKind", "success", 10000);
             compare(integration.checkShare(controller.resultUrl, Qt.rect(data.x, data.y, data.w, data.h)), "");
             window.hide();
+
+            const history = integration.openHistory(harness);
+            const uploads = createTemporaryObject(historyComponent, harness, { controller: history });
+            show(uploads);
+            history.refresh();
+            tryCompare(history, "busy", false, 10000);
+            verify(history.items.length > 0);
+            compare(history.items[0].url, controller.resultUrl);
+
+            const list = child(uploads, "uploadsList");
+            tryVerify(() => list.itemAtIndex(0) !== null);
+            const remove = child(list.itemAtIndex(0), "deleteShareButton");
+            mouseClick(remove);
+            const dialog = child(uploads, "confirmDelete");
+            tryCompare(dialog, "visible", true);
+            dialog.reject();
+            compare(history.items[0].url, controller.resultUrl);
+
+            mouseClick(remove);
+            tryCompare(dialog, "visible", true);
+            const count = history.items.length;
+            dialog.accept();
+            tryVerify(() => history.items.length === count - 1, 10000);
+            const request = new XMLHttpRequest();
+            request.open("GET", controller.resultUrl);
+            request.send();
+            tryVerify(() => request.readyState === XMLHttpRequest.DONE, 10000);
+            compare(request.status, 404);
+            uploads.hide();
         }
     }
 }

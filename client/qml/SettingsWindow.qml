@@ -1615,6 +1615,13 @@ ApplicationWindow {
                         color: root.footerKind === "ok" ? Theme.success : Theme.danger
                     }
 
+                    GButton {
+                        visible: root.has("openUploads")
+                        variant: "ghost"
+                        text: qsTr("Uploads")
+                        onActivated: root.controller.openUploads()
+                    }
+
                     GText {
                         id: statusLabel
                         objectName: "statusLabel"

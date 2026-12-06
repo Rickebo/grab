@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QImage>
+#include <QList>
 #include <QObject>
 #include <QPointer>
 #include <QString>
@@ -13,6 +14,11 @@ namespace grab {
 QScreen *captureScreen();
 QImage frameForDisplay(const QImage &frame, const QRect &workspace, const QRect &display);
 
+struct DisplayFrame {
+    QPointer<QScreen> screen;
+    QImage image;
+};
+
 class CaptureRequest : public QObject
 {
     Q_OBJECT
@@ -22,7 +28,7 @@ public:
     void start();
 
 signals:
-    void captured(const QImage &frame);
+    void captured(const QList<DisplayFrame> &frames);
     void failed(const QString &message);
     void cancelled();
 

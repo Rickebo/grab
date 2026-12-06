@@ -1132,15 +1132,16 @@ Window {
                                     Layout.fillWidth: true
                                     kind: "strong"
                                     color: Theme.snipText
-                                    text: root.ctlProgress >= 0
-                                          ? qsTr("Uploading… %1%").arg(Math.round(Math.min(1, root.ctlProgress) * 100))
-                                          : qsTr("Uploading…")
+                                    text: root.ctlProgress >= 1 ? qsTr("Waiting for share link…")
+                                          : (root.ctlProgress >= 0
+                                             ? qsTr("Uploading… %1%").arg(Math.floor(root.ctlProgress * 100))
+                                             : qsTr("Uploading…"))
                                 }
 
                                 GProgress {
                                     objectName: "progress"
                                     Layout.fillWidth: true
-                                    value: root.ctlProgress
+                                    value: root.ctlProgress >= 1 ? -1 : root.ctlProgress
                                     label: qsTr("Upload progress")
                                 }
                             }

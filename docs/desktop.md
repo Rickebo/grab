@@ -53,15 +53,24 @@ for `grab snip`. Use the full path to `bin/grab` if it is outside your session's
 PATH. Assign <kbd>Print Screen</kbd> or another key. If the key is already assigned
 to Spectacle, change its binding or choose a different key for Grab.
 
-Choose the starting capture mode in **Settings**. In the overlay, drag a region
-or choose **Display**, then press <kbd>Enter</kbd> to upload. Press <kbd>Esc</kbd> to
-cancel. On KDE Wayland, Grab uses KWin's active display when it is available.
+Choose the starting capture mode in **Settings**. Drag a region within a display
+or choose **Display** on the overlay you want to capture, then press <kbd>Enter</kbd>
+to upload. Press <kbd>Esc</kbd> to cancel. Multi-display selection on Wayland
+requires a screenshot portal that returns all connected displays.
 Choose **Window** in the overlay or run `grab window` to open the window picker.
 Window capture requires a Linux ScreenCast portal that offers window sources.
 KDE Wayland can capture windows covered by other windows.
 
 Some desktop portal versions also save a local screenshot in your Pictures folder.
 A region upload sends the selected crop.
+
+## Manage uploads
+
+Open **Grab** from the app launcher or run `grab` to see active shares from
+your Grab server, including uploads made through Dolphin and the command line.
+Choose **Copy link** to share a file again or **Delete** to revoke its public
+link. **Settings** opens the destination, capture, and archive preferences.
+`grab history` and `grab settings` open those views directly.
 
 ## Add the Dolphin action
 

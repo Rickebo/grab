@@ -20,6 +20,28 @@
 #endif
 
 namespace grab {
+namespace {
+
+bool coversWorkspace(const QImage &frame, const QRect &workspace)
+{
+    if (workspace.isEmpty()) {
+        return false;
+    }
+    const qreal scaleX = qreal(frame.width()) / workspace.width();
+    const qreal scaleY = qreal(frame.height()) / workspace.height();
+    return scaleX >= 0.99 && scaleY >= 0.99 && std::abs(scaleX - scaleY) <= 0.015;
+}
+
+QList<QScreen *> displayOrder(QList<QScreen *> displays, QScreen *preferred)
+{
+    // Present the launch display last so it receives the initial keyboard focus.
+    if (displays.removeOne(preferred)) {
+        displays.append(preferred);
+    }
+    return displays;
+}
+
+}
 
 QScreen *captureScreen()
 {
@@ -45,15 +67,12 @@ QScreen *captureScreen()
 
 QImage frameForDisplay(const QImage &frame, const QRect &workspace, const QRect &display)
 {
-    if (workspace.isEmpty() || display.isEmpty()) {
+    if (display.isEmpty() || !coversWorkspace(frame, workspace)) {
         return frame;
     }
     const QRect geometry = display.translated(-workspace.topLeft());
     const qreal scaleX = qreal(frame.width()) / workspace.width();
     const qreal scaleY = qreal(frame.height()) / workspace.height();
-    if (scaleX < 0.99 || scaleY < 0.99 || std::abs(scaleX - scaleY) > 0.015) {
-        return frame;
-    }
     const int left = qRound(geometry.x() * scaleX);
     const int top = qRound(geometry.y() * scaleY);
     const int right = qRound((geometry.x() + geometry.width()) * scaleX);
@@ -77,11 +96,17 @@ void CaptureRequest::start()
     }
 #endif
 
-    const QImage frame = screen_ ? screen_->grabWindow(0).toImage() : QImage();
-    if (frame.isNull()) {
+    QList<DisplayFrame> frames;
+    for (QScreen *display : displayOrder(QGuiApplication::screens(), screen_)) {
+        QImage image = display->grabWindow(0).toImage();
+        if (!image.isNull()) {
+            frames.append({display, std::move(image)});
+        }
+    }
+    if (frames.isEmpty()) {
         emit failed(QStringLiteral("Could not capture the display. Check your screen recording permissions."));
     } else {
-        emit captured(frame);
+        emit captured(frames);
     }
 }
 
@@ -168,11 +193,20 @@ void CaptureRequest::receiveResponse(uint response, const QVariantMap &results)
         emit failed(QStringLiteral("Could not read the desktop screenshot: %1").arg(reader.errorString()));
         return;
     }
-    if (screen_ && screen_->virtualSiblings().size() > 1) {
-        emit captured(frameForDisplay(frame, screen_->virtualGeometry(), screen_->geometry()));
-    } else {
-        emit captured(frame);
+    if (!screen_) {
+        screen_ = QGuiApplication::primaryScreen();
     }
+    const auto displays = screen_ ? screen_->virtualSiblings() : QList<QScreen *>();
+    if (displays.size() < 2 || !coversWorkspace(frame, screen_->virtualGeometry())) {
+        emit captured({{screen_, frame}});
+        return;
+    }
+    QList<DisplayFrame> frames;
+    const QRect workspace = screen_->virtualGeometry();
+    for (QScreen *display : displayOrder(displays, screen_)) {
+        frames.append({display, frameForDisplay(frame, workspace, display->geometry())});
+    }
+    emit captured(frames);
 }
 
 }

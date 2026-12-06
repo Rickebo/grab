@@ -24,12 +24,10 @@ func TestOIDCGrantAndSession(t *testing.T) {
 	now := time.Now().Truncate(time.Second)
 	service.clock = func() time.Time { return now }
 	service.oidc = &loginProvider{sessionLifetime: time.Minute}
-	if err := service.setupLogin(); err != nil {
-		t.Fatal(err)
-	}
+	service.handlers.HandleFunc("POST /api/v1/auth/session", service.exchangeGrant)
 	code, verifier := oauth2.GenerateVerifier(), oauth2.GenerateVerifier()
-	_, err = service.db.Exec("INSERT INTO oidc_grants VALUES (?, ?, ?)",
-		oauth2.S256ChallengeFromVerifier(code), oauth2.S256ChallengeFromVerifier(verifier), now.Add(time.Minute).Unix())
+	_, err = service.db.Exec("INSERT INTO oidc_grants VALUES (?, ?, ?, ?)",
+		oauth2.S256ChallengeFromVerifier(code), oauth2.S256ChallengeFromVerifier(verifier), now.Add(time.Minute).Unix(), "oidc:test-user")
 	if err != nil {
 		t.Fatal(err)
 	}

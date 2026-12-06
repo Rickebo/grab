@@ -78,6 +78,9 @@ QNetworkReply *testServer(QNetworkAccessManager &network, const Config &config, 
 QJsonObject responseObject(QNetworkReply *reply, int expectedStatus, QString *error)
 {
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (expectedStatus == 204 && status == 204 && reply->error() == QNetworkReply::NoError) {
+        return {};
+    }
     const auto data = QJsonDocument::fromJson(reply->readAll());
     if (status != expectedStatus || reply->error() != QNetworkReply::NoError || !data.isObject()) {
         const QString message = data.object().value(QStringLiteral("error")).toString();
@@ -100,6 +103,35 @@ QJsonObject responseObject(QNetworkReply *reply, int expectedStatus, QString *er
         return {};
     }
     return data.object();
+}
+
+QNetworkReply *listUploads(QNetworkAccessManager &network, const Config &config,
+                           const QString &before, QString *error)
+{
+    const QString credential = uploadCredential(config.serverUrl, config.token, error);
+    if (!error->isEmpty()) {
+        return nullptr;
+    }
+    auto request = requestFor(config, QStringLiteral("/api/v1/uploads"), credential);
+    if (!before.isEmpty()) {
+        QUrlQuery query;
+        query.addQueryItem(QStringLiteral("before"), before);
+        auto url = request.url();
+        url.setQuery(query);
+        request.setUrl(url);
+    }
+    return network.get(request);
+}
+
+QNetworkReply *deleteUpload(QNetworkAccessManager &network, const Config &config,
+                            const QString &id, QString *error)
+{
+    const QString credential = uploadCredential(config.serverUrl, config.token, error);
+    if (!error->isEmpty()) {
+        return nullptr;
+    }
+    const QString route = QStringLiteral("/api/v1/uploads/") + id;
+    return network.deleteResource(requestFor(config, route, credential));
 }
 
 QUrl uploadUrl(QNetworkReply *reply, QString *error)
