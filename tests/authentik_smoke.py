@@ -92,14 +92,21 @@ def test_authentik(grab, working, public_url, password):
 
         def submit(selector, value):
             field = page.locator(selector)
-            field.fill(value)
-            page.locator("form").filter(has=field).locator("button[type=submit]").click()
+            field.press_sequentially(value)
+            form = page.locator("form").filter(has=field)
+            with page.expect_response(lambda response: response.request.method == "POST"
+                                      and "/api/v3/flows/executor/" in response.url, timeout=10000):
+                form.locator("button[type=submit]").click()
 
         def browse(url):
             page.goto(url, wait_until="domcontentloaded")
-            submit("input[name=uidField]", "akadmin")
-            submit("input[type=password]", password)
-            page.wait_for_url("http://127.0.0.1:*/callback?**", timeout=25000)
+            try:
+                submit("input[name=uidField]", "akadmin")
+                submit("input[type=password]", password)
+                page.wait_for_url("http://127.0.0.1:*/callback?**", timeout=25000)
+            except Exception:
+                print(page.locator("body").aria_snapshot().replace(password, "[redacted]"), flush=True)
+                raise
             assert "Return to grab to finish signing in." in page.locator("body").inner_text()
 
         cli_sign_in(grab, env, browse)
