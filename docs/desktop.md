@@ -1,0 +1,77 @@
+# Desktop setup
+
+## Install on Linux
+
+Download the Linux x86-64 archive from
+[GitHub Releases](https://github.com/Rickebo/grab/releases/latest) and extract it.
+The archive needs system Qt 6.10 or later (including Qt Quick and the Qt Wayland
+plugin), libarchive, libcurl, and PipeWire. For clipboard links, install
+`wl-clipboard` on Wayland or `xclip` on X11. Dolphin notifications use `notify-send`
+when available.
+
+Run `./bin/grab settings` from the extracted directory. Add its `bin` directory to
+your PATH to run `grab` from anywhere. The macOS and Windows clients can be
+[built from source](development.md#build-from-source).
+
+## Connect to a destination
+
+For a [Grab server](server.md), enter its URL and upload token in **Settings**.
+Use **Sign in with browser** if your server has OpenID Connect enabled. Save to
+apply the settings to the desktop and command line. `grab login` prints a browser
+sign-in URL for the configured HTTP destination. Open it on the computer running
+Grab. The desktop and command line reuse the saved sign-in until it expires.
+`grab logout` removes the local session.
+
+Choose ZIP or TAR.ZST for folders and a retention period within the server's
+limits. Select **Server default** to use the destination's policy. Folder archives
+include dotfiles and skip symbolic links.
+
+### S3, FTP, FTPS, and SFTP
+
+Choose S3, FTP, FTPS, or SFTP under **Upload destination**. Enter the endpoint
+and the HTTP or HTTPS address where the same files are served. Grab uploads
+to a unique subdirectory or key prefix below the configured endpoint and
+returns the matching public URL.
+
+- For S3, use a path-style endpoint such as `https://s3.eu-north-1.amazonaws.com/my-bucket/shared`.
+  Specify the region, access key ID and secret, plus a session token if required
+  by your credentials. Configure public downloads through a bucket policy or a
+  reverse proxy for the upload prefix.
+- S3 uploads with a retention period carry the tag `grab-retention-days`. Configure
+  an S3 lifecycle expiration rule matching that tag and day count for each
+  retention period you use. The bucket lifecycle policy controls uploads marked **Server default**.
+  FTP, FTPS, and SFTP retention requires a server-side cleanup policy for that directory.
+- For FTPS, use `ftp://` for explicit TLS or `ftps://` for implicit TLS.
+  If you use a private CA, set `CURL_CA_BUNDLE` to its PEM certificate bundle.
+- SFTP verifies the host against `~/.ssh/known_hosts` by default. You can use
+  a dedicated known-hosts file and either a password or a private key.
+
+## Set a screenshot shortcut
+
+On KDE Plasma, open **System Settings → Keyboard → Shortcuts** and add a command
+for `grab snip`. Use the full path to `bin/grab` if it is outside your session's
+PATH. Assign <kbd>Print Screen</kbd> or another key. If the key is already assigned
+to Spectacle, change its binding or choose a different key for Grab.
+
+Choose the starting capture mode in **Settings**. In the overlay, drag a region
+or choose **Display**, then press <kbd>Enter</kbd> to upload. Press <kbd>Esc</kbd> to
+cancel. On KDE Wayland, Grab uses KWin's active display when it is available.
+Choose **Window** in the overlay or run `grab window` to open the window picker.
+Window capture requires a Linux ScreenCast portal that offers window sources.
+KDE Wayland can capture windows covered by other windows.
+
+Some desktop portal versions also save a local screenshot in your Pictures folder.
+A region upload sends the selected crop.
+
+## Add the Dolphin action
+
+From the extracted release directory, run the following command and reopen
+Dolphin. Make sure `grab` is on your desktop session's PATH.
+
+```sh
+install -Dm755 share/kio/servicemenus/grab-upload.desktop \
+  "$HOME/.local/share/kio/servicemenus/grab-upload.desktop"
+```
+
+Right-click a file or folder and choose **Upload and copy link**. From the command
+line, `grab upload <path>` uploads a file or folder and prints the share URL.
