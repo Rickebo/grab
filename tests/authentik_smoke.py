@@ -89,18 +89,16 @@ def test_authentik(grab, working, public_url, password):
         args=[f"--host-resolver-rules=MAP {HOST} 127.0.0.1", "--no-proxy-server"],
     ) as browser:
         page = browser.new_page(ignore_https_errors=True)
-        page.on("response", lambda response: print(response.status, response.url.split("?", 1)[0],
-                (response.headers.get("location") or "").split("?", 1)[0], flush=True)
-                if response.request.is_navigation_request() else None)
-        page.on("requestfailed", lambda request: print(request.failure, request.url.split("?", 1)[0], flush=True)
-                if request.is_navigation_request() else None)
+
+        def submit(selector, value):
+            field = page.locator(selector)
+            field.fill(value)
+            page.locator("form").filter(has=field).locator("button[type=submit]").click()
 
         def browse(url):
             page.goto(url, wait_until="domcontentloaded")
-            page.locator("input[name=uidField]").fill("akadmin")
-            page.get_by_role("button", name="Continue", exact=True).click()
-            page.locator("input[type=password]").fill(password)
-            page.get_by_role("button", name="Continue", exact=True).click()
+            submit("input[name=uidField]", "akadmin")
+            submit("input[type=password]", password)
             page.wait_for_url("http://127.0.0.1:*/callback?**", timeout=25000)
             assert "Return to grab to finish signing in." in page.locator("body").inner_text()
 
