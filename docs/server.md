@@ -52,6 +52,13 @@ reverse proxy. Configure any proxy upload limit to match the server. For a
 private GHCR image, set `imagePullSecrets` to a list containing the name of a
 registry Secret.
 
+To store uploaded files on a separate volume, create a PVC and set
+`storage.objectsClaim` to its name. Grab mounts it at `/data/objects` and keeps
+its SQLite database on the chart's main data PVC. Give the container (UID 65532)
+write access to the files volume. Use `supplementalGroups` if the volume grants
+access through a group. For an existing installation, stop Grab and move the
+contents of `/data/objects` to the new volume before enabling the mount.
+
 ## OpenID Connect with Authentik
 
 Create an OAuth2/OpenID provider of type **Confidential** with an asymmetric
