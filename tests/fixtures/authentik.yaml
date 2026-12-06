@@ -1,0 +1,61 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: authentik
+spec:
+  selector:
+    app: authentik
+  ports:
+    - port: 9443
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: authentik
+  labels:
+    app: authentik
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: postgres
+      image: postgres:16-alpine
+      env:
+        - name: POSTGRES_DB
+          value: authentik
+        - name: POSTGRES_USER
+          value: authentik
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: authentik-env
+              key: AUTHENTIK_POSTGRESQL__PASSWORD
+    - name: server
+      image: ghcr.io/goauthentik/server:2026.11.0
+      args: [server]
+      envFrom: &env
+        - secretRef:
+            name: authentik-env
+    - name: worker
+      image: ghcr.io/goauthentik/server:2026.11.0
+      args: [worker]
+      envFrom: *env
+      volumeMounts:
+        - name: config
+          mountPath: /blueprints/custom/grab.yaml
+          subPath: grab.yaml
+    - name: tls
+      image: nginx:alpine
+      volumeMounts:
+        - name: config
+          mountPath: /etc/nginx/conf.d/default.conf
+          subPath: default.conf
+        - name: tls
+          mountPath: /test-tls
+          readOnly: true
+  volumes:
+    - name: config
+      configMap:
+        name: authentik-test
+    - name: tls
+      secret:
+        secretName: authentik-tls

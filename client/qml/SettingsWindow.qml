@@ -39,7 +39,9 @@ ApplicationWindow {
     property int baseRetention: 0
 
     readonly property var urlCheck: FormLogic.checkServerUrl(draftUrl)
-    readonly property string tokenError: FormLogic.checkToken(draftToken)
+    readonly property bool canSignIn: typeof controller.signIn === "function"
+    readonly property bool signingIn: ctlKind === "signingIn"
+    readonly property string tokenError: canSignIn && draftToken === "" ? "" : FormLogic.checkToken(draftToken)
     readonly property string cleanUrl: urlCheck.error !== "" ? draftUrl.trim() : urlCheck.value
     readonly property bool uploadDirty: cleanUrl !== baseUrl || draftToken !== baseToken || draftRetention !== baseRetention
     readonly property bool filesDirty: draftArchive !== baseArchive
@@ -103,6 +105,8 @@ ApplicationWindow {
         return problems > 0 ? "error" : "";
     }
     readonly property string footerText: {
+        if (signingIn)
+            return ctlStatus;
         if (testing)
             return stillWaiting ? qsTr("Still waiting. The server may be slow or unreachable.")
                                 : qsTr("Contacting %1…").arg(hostOf(cleanUrl));
@@ -111,7 +115,7 @@ ApplicationWindow {
         if (problems > 0)
             return problems === 1 ? qsTr("1 problem") : qsTr("%1 problems").arg(problems);
         if (firstRun && !valid)
-            return qsTr("Enter a server address and token.");
+            return canSignIn ? qsTr("Enter a server address.") : qsTr("Enter a server address and token.");
         if (cardStale)
             return dirty ? qsTr("Unsaved changes · Settings changed since last test") : qsTr("Settings changed since last test");
         if (dirty)
@@ -230,6 +234,13 @@ ApplicationWindow {
         flash(ok ? qsTr("Connection works") : qsTr("Connection test failed"), ok ? "ok" : "error", 4000);
         say(ok ? qsTr("Connected to %1. %2").arg(cardHost).arg(ctlStatus)
                : qsTr("Connection test failed. %1").arg(ctlStatus));
+    }
+
+    function beginSignIn() {
+        commitUrl();
+        writeDraftToController();
+        lastAction = "browser";
+        controller.signIn();
     }
 
     // Returns true when the settings were saved. save() is synchronous in core.
@@ -802,7 +813,7 @@ ApplicationWindow {
                             id: tokenField
                             objectName: "tokenField"
                             Layout.fillWidth: true
-                            label: qsTr("Access token")
+                            label: root.canSignIn ? qsTr("Access token (optional)") : qsTr("Access token")
                             help: qsTr("Stored in grab's config file, readable only by your user account.")
                             // The token itself never appears in accessible text.
                             message: (root.draftToken !== "" ? qsTr("Token set, hidden.") : qsTr("No token set."))
@@ -861,6 +872,50 @@ ApplicationWindow {
                         visible: text !== ""
                         kind: root.tokenErrorShown !== "" ? "error" : "info"
                         text: root.tokenErrorShown !== "" ? root.tokenErrorShown : root.tokenNote
+                    }
+
+                    Flow {
+                        Layout.fillWidth: true
+                        visible: root.canSignIn && root.draftToken === ""
+                        spacing: Theme.s2
+
+                        GButton {
+                            objectName: "browserSignInButton"
+                            variant: "secondary"
+                            text: qsTr("Sign in with browser")
+                            visible: !root.signingIn
+                            enabled: root.urlCheck.error === "" && !root.ctlBusy
+                            onActivated: root.beginSignIn()
+                        }
+
+                        GButton {
+                            variant: "ghost"
+                            text: qsTr("Cancel sign-in")
+                            visible: root.signingIn
+                            onActivated: root.controller.cancelSignIn()
+                        }
+
+                        GButton {
+                            objectName: "forgetSignInButton"
+                            variant: "ghost"
+                            text: qsTr("Forget saved sign-in")
+                            visible: !root.signingIn
+                            enabled: root.urlCheck.error === "" && !root.ctlBusy
+                            onActivated: {
+                                root.commitUrl();
+                                root.writeDraftToController();
+                                root.lastAction = "browser";
+                                root.controller.signOut();
+                            }
+                        }
+                    }
+
+                    GBanner {
+                        objectName: "browserSignInStatus"
+                        Layout.fillWidth: true
+                        visible: root.lastAction === "browser" && root.ctlStatus !== ""
+                        kind: root.ctlKind === "error" ? "error" : "info"
+                        text: visible ? root.ctlStatus : ""
                     }
 
                     FieldLabel {

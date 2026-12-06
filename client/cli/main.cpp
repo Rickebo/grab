@@ -1,6 +1,7 @@
 #include "directory_archive.h"
 #include "config.h"
 #include "desktop_services.h"
+#include "login.h"
 #include "upload.h"
 
 #include <QCommandLineParser>
@@ -50,6 +51,52 @@ int openDesktop(const QString &command)
     }
     return process.exitCode();
 #endif
+}
+
+int browserSession(bool signIn)
+{
+    QString error;
+    const auto config = grab::withEnvironmentOverrides(grab::readConfig(&error));
+    const auto server = grab::serverBaseUrl(config.serverUrl);
+    if (error.isEmpty() && server.isEmpty()) {
+        error = QStringLiteral("Set the server URL in grab settings or GRAB_SERVER_URL.");
+    }
+
+    grab::LoginRequest request;
+    QUrl url;
+    if (error.isEmpty()) {
+        if (signIn) {
+            if (config.token.trimmed().isEmpty()) {
+                url = request.start(config.serverUrl, &error);
+            } else {
+                error = QStringLiteral("Clear the upload token in settings and GRAB_TOKEN to use browser sign-in.");
+            }
+        } else {
+            grab::forgetSession(config.serverUrl, &error);
+        }
+    }
+    QTextStream messages(stderr);
+    if (!error.isEmpty()) {
+        messages << QStringLiteral("grab: ") << error << Qt::endl;
+        return 1;
+    }
+    if (!signIn) {
+        messages << QStringLiteral("Saved sign-in removed.\n");
+        return 0;
+    }
+
+    QEventLoop wait;
+    QObject::connect(&request, &grab::LoginRequest::signedIn, &wait, [&] {
+        messages << QStringLiteral("Signed in.") << Qt::endl;
+        wait.exit(0);
+    });
+    QObject::connect(&request, &grab::LoginRequest::failed, &wait, [&](const QString &message) {
+        messages << QStringLiteral("grab: ") << message << Qt::endl;
+        wait.exit(1);
+    });
+    messages << QStringLiteral("Open this address in a browser on this computer to sign in:\n")
+             << url.toString(QUrl::FullyEncoded) << Qt::endl;
+    return wait.exec();
 }
 
 int uploadPaths(const QStringList &paths, bool desktopNotification)
@@ -138,7 +185,7 @@ int main(int argc, char **argv)
     parser.addVersionOption();
     const QCommandLineOption notify(QStringLiteral("notify"), QStringLiteral("Show desktop upload notifications."));
     parser.addOption(notify);
-    parser.addPositionalArgument(QStringLiteral("command"), QStringLiteral("upload, snip, or settings"));
+    parser.addPositionalArgument(QStringLiteral("command"), QStringLiteral("upload, snip, settings, login, or logout"));
     parser.addPositionalArgument(QStringLiteral("paths"), QStringLiteral("Files or directories to upload."),
         QStringLiteral("[path…]"));
     parser.process(application);
@@ -152,6 +199,9 @@ int main(int argc, char **argv)
     }
     if ((command == QStringLiteral("snip") || command == QStringLiteral("settings")) && positional.size() == 1) {
         return openDesktop(command);
+    }
+    if ((command == QStringLiteral("login") || command == QStringLiteral("logout")) && positional.size() == 1) {
+        return browserSession(command == QStringLiteral("login"));
     }
     parser.showHelp(2);
 }

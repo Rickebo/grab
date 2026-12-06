@@ -1,0 +1,108 @@
+"""Configure Authentik in kind and sign the real CLI into the installed grab chart."""
+from contextlib import contextmanager
+import json
+import os
+import pathlib
+import secrets
+import subprocess
+import time
+
+from playwright.sync_api import sync_playwright
+
+from upload_smoke import check_unauthenticated, cli_sign_in, local_address, read_url, upload, wait_until_expired
+
+
+FIXTURES = pathlib.Path(__file__).with_name("fixtures")
+HOST = "authentik.default.svc.cluster.local"
+ISSUER = f"https://{HOST}:9443/application/o/grab/"
+
+
+@contextmanager
+def install_authentik(kubectl, working, public_url):
+    def kubectl_run(*args):
+        subprocess.run(kubectl + list(args), check=True)
+
+    key, cert = working / "authentik.key", working / "authentik.crt"
+    subprocess.run(["openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048", "-days", "1",
+                    "-subj", f"/CN={HOST}", "-addext", f"subjectAltName=DNS:{HOST}",
+                    "-keyout", key, "-out", cert], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    password, secret = secrets.token_urlsafe(24), secrets.token_urlsafe(32)
+    blueprint = working / "grab.yaml"
+    blueprint.write_text((FIXTURES / "authentik-blueprint.yaml").read_text()
+                         .replace("@PUBLIC_URL@", public_url).replace("@CLIENT_SECRET@", secret))
+    variables = working / "authentik.env"
+    variables.write_text("\n".join(f"{key}={value}" for key, value in {
+        "AUTHENTIK_SECRET_KEY": secrets.token_urlsafe(64),
+        "AUTHENTIK_POSTGRESQL__HOST": "127.0.0.1",
+        "AUTHENTIK_POSTGRESQL__USER": "authentik",
+        "AUTHENTIK_POSTGRESQL__NAME": "authentik",
+        "AUTHENTIK_POSTGRESQL__PASSWORD": secrets.token_urlsafe(32),
+        "AUTHENTIK_BOOTSTRAP_PASSWORD": password,
+        "AUTHENTIK_DISABLE_STARTUP_ANALYTICS": "true",
+        "AUTHENTIK_ERROR_REPORTING__ENABLED": "false",
+    }.items()))
+    client_secret = working / "oidc-client"
+    client_secret.write_text(secret)
+    kubectl_run("create", "secret", "generic", "authentik-env", f"--from-env-file={variables}")
+    kubectl_run("create", "secret", "tls", "authentik-tls", f"--cert={cert}", f"--key={key}")
+    kubectl_run("create", "secret", "generic", "grab-oidc", f"--from-file=client-secret={client_secret}")
+    kubectl_run("create", "configmap", "authentik-ca", f"--from-file=authentik.crt={cert}")
+    kubectl_run("create", "configmap", "authentik-test", f"--from-file=grab.yaml={blueprint}",
+                f"--from-file=default.conf={FIXTURES / 'authentik-nginx.conf'}")
+    kubectl_run("apply", "-f", str(FIXTURES / "authentik.yaml"))
+    kubectl_run("wait", "--for=condition=Ready", "pod/authentik", "--timeout=240s")
+
+    port = local_address().rsplit(":", 1)[-1]
+    with subprocess.Popen(kubectl + ["port-forward", "--address", "127.0.0.1",
+                                     "svc/authentik", f"{port}:9443"], stdout=subprocess.DEVNULL) as forward:
+        try:
+            discovery = ISSUER + ".well-known/openid-configuration"
+            deadline = time.monotonic() + 180
+            while time.monotonic() < deadline and forward.poll() is None:
+                result = subprocess.run(["curl", "--silent", "--fail", "--max-time", "3", "--noproxy", HOST,
+                                         "--connect-to", f"{HOST}:9443:127.0.0.1:{port}",
+                                         "--cacert", cert, discovery], capture_output=True, text=True)
+                if result.returncode == 0:
+                    metadata = json.loads(result.stdout)
+                    assert metadata["issuer"] == ISSUER, metadata
+                    break
+                time.sleep(2)
+            else:
+                raise RuntimeError("Authentik's Grab provider did not become ready")
+            yield port, password
+        finally:
+            forward.terminate()
+
+
+def test_authentik(grab, working, public_url, port, password):
+    check_unauthenticated(public_url)
+    config = working / "grab.json"
+    config.write_text(json.dumps({"serverUrl": public_url}), encoding="utf-8")
+    env = {**os.environ, "GRAB_CONFIG_FILE": str(config), "GRAB_SERVER_URL": public_url}
+    env.pop("GRAB_TOKEN", None)
+    with sync_playwright() as playwright, playwright.chromium.launch(
+        args=[f"--host-resolver-rules=MAP {HOST}:9443 127.0.0.1:{port}", "--no-proxy-server"],
+    ) as browser:
+        page = browser.new_page(ignore_https_errors=True)
+
+        def browse(url):
+            page.goto(url, wait_until="domcontentloaded")
+            page.locator("input[name=uidField]").fill("akadmin")
+            page.get_by_role("button", name="Continue", exact=True).click()
+            page.locator("input[type=password]").fill(password)
+            page.get_by_role("button", name="Continue", exact=True).click()
+            page.wait_for_url("http://127.0.0.1:*/callback?**", timeout=25000)
+            assert "Return to grab to finish signing in." in page.locator("body").inner_text()
+
+        cli_sign_in(grab, env, browse)
+
+    contents = b"Authenticated by Authentik"
+    sample = working / "authentik.txt"
+    sample.write_bytes(contents)
+    short = upload(grab, sample, env, public_url)
+    assert read_url(short)[0] == contents
+    wait_until_expired(short)
+    config.write_text(json.dumps({"serverUrl": public_url, "retentionDays": 1}), encoding="utf-8")
+    durable = upload(grab, sample, env, public_url)
+    assert read_url(durable)[0] == contents
+    return durable, short, sample, env

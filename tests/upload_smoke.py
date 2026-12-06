@@ -51,6 +51,28 @@ def upload(grab, path, env, url):
     return link
 
 
+def cli_sign_in(grab, env, browse):
+    with subprocess.Popen([grab, "login"], env=env, stderr=subprocess.PIPE, text=True) as process:
+        try:
+            assert "Open this address" in process.stderr.readline()
+            url = process.stderr.readline().strip()
+            browse(url)
+            _, message = process.communicate(timeout=20)
+            assert process.returncode == 0, message
+        finally:
+            if process.poll() is None:
+                process.kill()
+
+
+def check_unauthenticated(url):
+    try:
+        urllib.request.urlopen(urllib.request.Request(url + "/api/v1/uploads?name=unauthorized.txt", data=b"no"), timeout=5)
+    except urllib.error.HTTPError as error:
+        assert error.code == 401
+    else:
+        raise AssertionError("Anonymous upload succeeded")
+
+
 @contextmanager
 def run_server(grabd, data, address, url, env):
     server = subprocess.Popen(

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QJsonObject>
 #include <QString>
 #include <QUrl>
 
@@ -16,6 +17,10 @@ Config readConfig(QString *error);
 Config withEnvironmentOverrides(Config config);
 bool saveConfig(const Config &config, QString *error);
 QUrl serverBaseUrl(const QString &input);
+QUrl serverEndpoint(const QString &base, const QString &route);
+bool supportsBrowserLogin(const QUrl &url);
+QString configPath();
+bool savePrivateJson(const QString &path, const QJsonObject &data, QString *error);
 QString validateConfig(const Config &config);
 
 }

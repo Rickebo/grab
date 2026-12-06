@@ -17,6 +17,7 @@ add_library(grab-core STATIC
     client/core/archive.cpp
     client/core/config.cpp
     client/core/desktop_services.cpp
+    client/core/login.cpp
     client/core/upload.cpp
 )
 target_include_directories(grab-core PUBLIC client/core)

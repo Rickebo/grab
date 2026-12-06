@@ -28,6 +28,7 @@ type Config struct {
 	DataDir          string
 	PublicURL        string
 	Token            string
+	OIDC             OIDCConfig
 	MaxUploadBytes   int64
 	DefaultRetention time.Duration
 	MaxRetention     time.Duration
@@ -41,6 +42,7 @@ type Server struct {
 	config   Config
 	clock    func() time.Time
 	handlers *http.ServeMux
+	oidc     *loginProvider
 }
 
 func Open(config Config) (*Server, error) {
@@ -49,9 +51,17 @@ func Open(config Config) (*Server, error) {
 		public.User != nil || public.RawQuery != "" || public.Fragment != "" {
 		return nil, errors.New("public URL must be an HTTP(S) base URL")
 	}
-	if strings.TrimSpace(config.Token) == "" || config.DataDir == "" || config.MaxUploadBytes < 1 ||
+	if config.DataDir == "" || config.MaxUploadBytes < 1 ||
 		config.DefaultRetention < time.Second || config.MaxRetention < config.DefaultRetention {
-		return nil, errors.New("provide a token, a storage directory, a positive upload limit and valid retention limits")
+		return nil, errors.New("provide a storage directory, a positive upload limit and valid retention limits")
+	}
+
+	if strings.TrimSpace(config.Token) == "" && config.OIDC == (OIDCConfig{}) {
+		return nil, errors.New("configure an upload token or OIDC")
+	}
+	provider, err := openProvider(public, config.OIDC)
+	if err != nil {
+		return nil, err
 	}
 
 	objects := filepath.Join(config.DataDir, "objects")
@@ -77,11 +87,17 @@ func Open(config Config) (*Server, error) {
 
 	server := &Server{
 		db: db, objects: objects, public: public, token: sha256.Sum256([]byte("Bearer " + config.Token)),
-		config: config, clock: time.Now, handlers: http.NewServeMux(),
+		config: config, clock: time.Now, handlers: http.NewServeMux(), oidc: provider,
 	}
 	if err := server.removeInterruptedUploads(); err != nil {
 		db.Close()
 		return nil, err
+	}
+	if provider != nil {
+		if err := server.setupLogin(); err != nil {
+			db.Close()
+			return nil, err
+		}
 	}
 	server.handlers.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
@@ -105,7 +121,16 @@ func (s *Server) requireToken(handler http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		digest := sha256.Sum256([]byte(r.Header.Get("Authorization")))
-		if subtle.ConstantTimeCompare(digest[:], s.token[:]) != 1 {
+		if strings.TrimSpace(s.config.Token) != "" && subtle.ConstantTimeCompare(digest[:], s.token[:]) == 1 {
+			handler(w, r)
+			return
+		}
+		valid, err := s.validSession(r.Context(), r.Header.Get("Authorization"))
+		if err != nil {
+			fail(w, "verify upload session", err)
+			return
+		}
+		if !valid {
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			writeError(w, http.StatusUnauthorized, "valid upload token required")
 			return
@@ -248,6 +273,11 @@ func (s *Server) share(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) Expire(ctx context.Context) error {
+	if s.oidc != nil {
+		if err := s.expireLogins(ctx); err != nil {
+			slog.Error("expire sign-ins", "error", err)
+		}
+	}
 	rows, err := s.db.QueryContext(ctx,
 		"SELECT id FROM uploads WHERE expires_at <= ? ORDER BY expires_at, id LIMIT 256", s.clock().Unix())
 	if err != nil {

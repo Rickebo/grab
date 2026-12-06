@@ -3,6 +3,7 @@
 #include "desktop_services.h"
 #include "upload.h"
 
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QNetworkReply>
@@ -71,6 +72,55 @@ void SettingsController::testConnection()
         report(QStringLiteral("success"), QStringLiteral("Connected to the server."));
     });
     report(QStringLiteral("testing"), QStringLiteral("Testing connection…"));
+}
+
+void SettingsController::signIn()
+{
+    if (busy()) {
+        return;
+    }
+    login_ = new LoginRequest(this);
+    QString error;
+    const auto url = login_->start(serverUrl, &error);
+    if (!error.isEmpty() || !QDesktopServices::openUrl(url)) {
+        login_->deleteLater();
+        login_.clear();
+        report(QStringLiteral("error"), error.isEmpty()
+            ? QStringLiteral("Could not open a browser to sign in.") : error);
+        return;
+    }
+    connect(login_, &LoginRequest::signedIn, this, [this] {
+        login_->deleteLater();
+        login_.clear();
+        report(QStringLiteral("success"), QStringLiteral("Signed in. You can now test the connection."));
+    });
+    connect(login_, &LoginRequest::failed, this, [this](const QString &message) {
+        login_->deleteLater();
+        login_.clear();
+        report(QStringLiteral("error"), message);
+    });
+    report(QStringLiteral("signingIn"), QStringLiteral("Finish signing in in your browser."));
+}
+
+void SettingsController::cancelSignIn()
+{
+    if (login_) {
+        delete login_.data();
+        report(QStringLiteral("idle"), QStringLiteral("Sign-in canceled."));
+    }
+}
+
+void SettingsController::signOut()
+{
+    if (busy()) {
+        return;
+    }
+    QString error;
+    if (!forgetSession(serverUrl, &error)) {
+        report(QStringLiteral("error"), error);
+        return;
+    }
+    report(QStringLiteral("success"), QStringLiteral("Saved sign-in removed."));
 }
 
 void SettingsController::report(const QString &kind, const QString &message)

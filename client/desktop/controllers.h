@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config.h"
+#include "login.h"
 
 #include <QImage>
 #include <QNetworkAccessManager>
@@ -31,12 +32,15 @@ public:
     explicit SettingsController(QObject *parent = nullptr);
 
     QString shortcutCommand() const { return QStringLiteral("grab snip"); }
-    bool busy() const { return reply_ != nullptr; }
+    bool busy() const { return reply_ != nullptr || login_ != nullptr; }
     QString statusText() const { return status; }
     QString kind() const { return statusKind; }
     QVariantMap serverDetails() const { return serverInfo; }
     Q_INVOKABLE void save();
     Q_INVOKABLE void testConnection();
+    Q_INVOKABLE void signIn();
+    Q_INVOKABLE void cancelSignIn();
+    Q_INVOKABLE void signOut();
 
 signals:
     void changed();
@@ -54,6 +58,7 @@ private:
     QVariantMap serverInfo;
     QNetworkAccessManager network_;
     QPointer<QNetworkReply> reply_;
+    QPointer<LoginRequest> login_;
 };
 
 class SnipController : public QObject

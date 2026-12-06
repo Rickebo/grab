@@ -1,5 +1,7 @@
 #include "upload.h"
 
+#include "login.h"
+
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -12,16 +14,11 @@
 namespace grab {
 namespace {
 
-QNetworkRequest requestFor(const Config &config, const QString &route)
+QNetworkRequest requestFor(const Config &config, const QString &route, const QString &credential)
 {
-    QUrl endpoint = serverBaseUrl(config.serverUrl);
-    QString basePath = endpoint.path();
-    if (basePath.endsWith(QLatin1Char('/'))) {
-        basePath.chop(1);
-    }
-    endpoint.setPath(basePath + route);
-    QNetworkRequest request(endpoint);
-    request.setRawHeader("Authorization", "Bearer " + config.token.trimmed().toUtf8());
+    QNetworkRequest request(serverEndpoint(config.serverUrl, route));
+    request.setRawHeader("Authorization", "Bearer " + credential.toUtf8());
+    request.setAttribute(QNetworkRequest::User, config.token.trimmed().isEmpty());
     request.setRawHeader("Accept", "application/json");
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     request.setTransferTimeout(30000);
@@ -37,6 +34,10 @@ QNetworkReply *sendUpload(QNetworkAccessManager &network, const Config &config, 
     if (!error->isEmpty()) {
         return nullptr;
     }
+    const QString credential = uploadCredential(config.serverUrl, config.token, error);
+    if (!error->isEmpty()) {
+        return nullptr;
+    }
     auto file = std::make_unique<QFile>(path);
     const QFileInfo info(path);
     if (!info.isFile() || !file->open(QIODevice::ReadOnly)) {
@@ -44,7 +45,7 @@ QNetworkReply *sendUpload(QNetworkAccessManager &network, const Config &config, 
         return nullptr;
     }
 
-    QNetworkRequest request = requestFor(config, QStringLiteral("/api/v1/uploads"));
+    QNetworkRequest request = requestFor(config, QStringLiteral("/api/v1/uploads"), credential);
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("name"), QString::fromLatin1(QUrl::toPercentEncoding(info.fileName())));
     if (config.retentionDays > 0) {
@@ -67,7 +68,11 @@ QNetworkReply *testServer(QNetworkAccessManager &network, const Config &config, 
     if (!error->isEmpty()) {
         return nullptr;
     }
-    return network.get(requestFor(config, QStringLiteral("/api/v1/status")));
+    const QString credential = uploadCredential(config.serverUrl, config.token, error);
+    if (!error->isEmpty()) {
+        return nullptr;
+    }
+    return network.get(requestFor(config, QStringLiteral("/api/v1/status"), credential));
 }
 
 QJsonObject responseObject(QNetworkReply *reply, int expectedStatus, QString *error)
@@ -77,7 +82,9 @@ QJsonObject responseObject(QNetworkReply *reply, int expectedStatus, QString *er
     if (status != expectedStatus || reply->error() != QNetworkReply::NoError || !data.isObject()) {
         const QString message = data.object().value(QStringLiteral("error")).toString();
         if (status == 401) {
-            *error = QStringLiteral("The server rejected the upload token. Check it in grab settings.");
+            *error = reply->request().attribute(QNetworkRequest::User).toBool()
+                ? QStringLiteral("The server rejected the session. Sign in again in grab settings or run grab login.")
+                : QStringLiteral("The server rejected the upload token. Check it in grab settings.");
         } else if (!message.isEmpty()) {
             const auto authorization = reply->request().rawHeader("Authorization");
             const auto token = QString::fromUtf8(authorization.mid(7));
