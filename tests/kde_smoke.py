@@ -54,7 +54,8 @@ def clipboard():
 
 
 def snip(working, input_driver, url, mode, size):
-    with background(["grab", "snip"], working / f"{mode}.log") as child:
+    with background(["grab", "snip"], working / f"{mode}.log",
+                    env={**os.environ, "WAYLAND_DEBUG": "client"}) as child:
         deadline = time.monotonic() + 18
         while child.poll() is None and time.monotonic() < deadline:
             time.sleep(0.7)
@@ -166,6 +167,8 @@ def wayland_session(working, input_driver, grabd):
                         env=kwin_env):
             socket = pathlib.Path(os.environ["XDG_RUNTIME_DIR"]) / os.environ["WAYLAND_DISPLAY"]
             wait_for(socket.is_socket, "KWin did not create its Wayland socket")
+            subprocess.run(["spectacle", "--background", "--nonotify",
+                            "--output", working / "compositor-probe.png"], check=True, timeout=15)
             for app_id in ("", "grab", "grab-desktop"):
                 subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.impl.portal.PermissionStore",
                                 "--object-path", "/org/freedesktop/impl/portal/PermissionStore", "--method",
