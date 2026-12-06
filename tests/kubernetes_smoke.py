@@ -1,10 +1,12 @@
 """Install the chart on a disposable kind cluster, then exercise the HTTP service."""
 import argparse
 from contextlib import ExitStack, contextmanager
+import json
 import pathlib
 import subprocess
 import tempfile
 import urllib.error
+import urllib.request
 import uuid
 
 from upload_smoke import TEST_TOKEN, local_address, post_upload, read_url, upload, wait_for_server, wait_until_expired
@@ -88,6 +90,16 @@ def run_cluster(chart, image, load, grab=None):
                 if grab:
                     assert read_url(upload(grab, sample, env, url))[0] == expected
                 wait_until_expired(short)
+                if not grab:
+                    api = url + "/api/v1/uploads"
+                    headers = {"Authorization": "Bearer " + TEST_TOKEN}
+                    with urllib.request.urlopen(urllib.request.Request(api, headers=headers), timeout=5) as reply:
+                        shares = json.load(reply)["items"]
+                    assert [share["url"] for share in shares] == [durable]
+                    delete = urllib.request.Request(api + "/" + shares[0]["id"], headers=headers, method="DELETE")
+                    with urllib.request.urlopen(delete, timeout=5) as reply:
+                        assert reply.status == 204
+                    wait_until_expired(durable)
         except Exception:
             if pathlib.Path(kubeconfig).exists():
                 subprocess.run(kubectl + ["get", "pods,pvc,events"], timeout=15, check=False)
