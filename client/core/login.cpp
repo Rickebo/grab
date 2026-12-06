@@ -144,8 +144,10 @@ void LoginRequest::receiveConnection()
         listener_.close();
         timeout_.stop();
         if (!validCredential(code)) {
+            connect(socket, &QTcpSocket::disconnected, this, [this] {
+                emit failed(QStringLiteral("Browser sign-in was canceled or rejected."));
+            });
             respond(socket, 400, "Sign-in failed. Return to grab to try again.");
-            emit failed(QStringLiteral("Browser sign-in was canceled or rejected."));
             return;
         }
         respond(socket, 200, "Return to grab to finish signing in. You can close this tab.");

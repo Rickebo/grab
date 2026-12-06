@@ -14,12 +14,14 @@ from upload_smoke import check_unauthenticated, cli_sign_in, local_address, read
 
 FIXTURES = pathlib.Path(__file__).with_name("fixtures")
 HOST = "authentik.default.svc.cluster.local"
-ORIGIN = f"https://{HOST}:9443"
-ISSUER = ORIGIN + "/application/o/grab/"
 
 
 @contextmanager
 def install_authentik(kubectl, working, public_url):
+    port = local_address().rsplit(":", 1)[-1]
+    origin = f"https://{HOST}:{port}"
+    issuer = origin + "/application/o/grab/"
+
     def kubectl_run(*args):
         subprocess.run(kubectl + list(args), check=True)
 
@@ -34,7 +36,7 @@ def install_authentik(kubectl, working, public_url):
     variables = working / "authentik.env"
     variables.write_text("\n".join(f"{key}={value}" for key, value in {
         "AUTHENTIK_SECRET_KEY": secrets.token_urlsafe(64),
-        "AUTHENTIK_WEB__BASE_URL": ORIGIN,
+        "AUTHENTIK_WEB__BASE_URL": origin,
         "AUTHENTIK_POSTGRESQL__HOST": "127.0.0.1",
         "AUTHENTIK_POSTGRESQL__USER": "authentik",
         "AUTHENTIK_POSTGRESQL__NAME": "authentik",
@@ -51,41 +53,47 @@ def install_authentik(kubectl, working, public_url):
     kubectl_run("create", "configmap", "authentik-ca", f"--from-file=authentik.crt={cert}")
     kubectl_run("create", "configmap", "authentik-test", f"--from-file=grab.yaml={blueprint}",
                 f"--from-file=default.conf={FIXTURES / 'authentik-nginx.conf'}")
-    kubectl_run("apply", "-f", str(FIXTURES / "authentik.yaml"))
+    manifest = working / "authentik.yaml"
+    manifest.write_text((FIXTURES / "authentik.yaml").read_text().replace("@AUTHENTIK_PORT@", port))
+    kubectl_run("apply", "-f", str(manifest))
     kubectl_run("wait", "--for=condition=Ready", "pod/authentik", "--timeout=240s")
 
-    port = local_address().rsplit(":", 1)[-1]
     with subprocess.Popen(kubectl + ["port-forward", "--address", "127.0.0.1",
-                                     "svc/authentik", f"{port}:9443"], stdout=subprocess.DEVNULL) as forward:
+                                     "svc/authentik", f"{port}:{port}"], stdout=subprocess.DEVNULL) as forward:
         try:
-            discovery = ISSUER + ".well-known/openid-configuration"
+            discovery = issuer + ".well-known/openid-configuration"
             deadline = time.monotonic() + 180
             while time.monotonic() < deadline and forward.poll() is None:
                 result = subprocess.run(["curl", "--silent", "--fail", "--max-time", "3", "--noproxy", HOST,
-                                         "--connect-to", f"{HOST}:9443:127.0.0.1:{port}",
+                                         "--connect-to", f"{HOST}:{port}:127.0.0.1:{port}",
                                          "--cacert", cert, discovery], capture_output=True, text=True)
                 if result.returncode == 0:
                     metadata = json.loads(result.stdout)
-                    assert metadata["issuer"] == ISSUER, metadata
+                    assert metadata["issuer"] == issuer, metadata
                     break
                 time.sleep(2)
             else:
                 raise RuntimeError("Authentik's Grab provider did not become ready")
-            yield port, password
+            yield issuer, password
         finally:
             forward.terminate()
 
 
-def test_authentik(grab, working, public_url, port, password):
+def test_authentik(grab, working, public_url, password):
     check_unauthenticated(public_url)
     config = working / "grab.json"
     config.write_text(json.dumps({"serverUrl": public_url}), encoding="utf-8")
     env = {**os.environ, "GRAB_CONFIG_FILE": str(config), "GRAB_SERVER_URL": public_url}
     env.pop("GRAB_TOKEN", None)
     with sync_playwright() as playwright, playwright.chromium.launch(
-        args=[f"--host-resolver-rules=MAP {HOST}:9443 127.0.0.1:{port}", "--no-proxy-server"],
+        args=[f"--host-resolver-rules=MAP {HOST} 127.0.0.1", "--no-proxy-server"],
     ) as browser:
         page = browser.new_page(ignore_https_errors=True)
+        page.on("response", lambda response: print(response.status, response.url.split("?", 1)[0],
+                (response.headers.get("location") or "").split("?", 1)[0], flush=True)
+                if response.request.is_navigation_request() else None)
+        page.on("requestfailed", lambda request: print(request.failure, request.url.split("?", 1)[0], flush=True)
+                if request.is_navigation_request() else None)
 
         def browse(url):
             page.goto(url, wait_until="domcontentloaded")

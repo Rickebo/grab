@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from cryptography.hazmat.primitives import hashes
@@ -58,12 +59,15 @@ class Issuer(BaseHTTPRequestHandler):
             if (fields["client_id"] != ["grab"] or fields["scope"] != ["openid"]
                     or fields["response_type"] != ["code"] or fields["code_challenge_method"] != ["S256"]):
                 return self.send_error(400)
-            code = secrets.token_urlsafe(32)
-            self.server.codes[code] = fields
+            result = {"state": fields["state"][0]}
+            if self.server.deny_login:
+                result["error"] = "access_denied"
+            else:
+                code = secrets.token_urlsafe(32)
+                self.server.codes[code] = fields
+                result["code"] = code
             self.send_response(302)
-            self.send_header("Location", fields["redirect_uri"][0] + "?" + urlencode({
-                "code": code, "state": fields["state"][0],
-            }))
+            self.send_header("Location", fields["redirect_uri"][0] + "?" + urlencode(result))
             self.send_header("Content-Length", "0")
             self.end_headers()
         else:
@@ -97,14 +101,25 @@ def issuer():
     with ThreadingHTTPServer(("127.0.0.1", 0), Issuer) as server:
         server.issuer = f"http://127.0.0.1:{server.server_port}"
         server.codes = {}
+        server.deny_login = False
         server.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         client = threading.Thread(target=server.serve_forever)
         client.start()
         try:
-            yield server.issuer
+            yield server
         finally:
             server.shutdown()
             client.join(timeout=5)
+
+
+def check_browser_rejected(url):
+    try:
+        read_url(url)
+    except HTTPError as error:
+        assert error.code == 400
+        assert b"Sign-in failed" in error.read()
+    else:
+        raise AssertionError("The browser accepted the rejected sign-in")
 
 
 def main():
@@ -113,7 +128,7 @@ def main():
     parser.add_argument("--grabd", required=True, type=pathlib.Path)
     parser.add_argument("--desktop-test", required=True, type=pathlib.Path)
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="grab-oidc-") as temp, issuer() as issuer_url:
+    with tempfile.TemporaryDirectory(prefix="grab-oidc-") as temp, issuer() as provider:
         root = pathlib.Path(temp)
         address = local_address()
         url = f"http://{address}"
@@ -123,7 +138,7 @@ def main():
         env.pop("GRAB_TOKEN", None)
         env.pop("GRAB_TEST_TOKEN", None)
         env.update(GRAB_CONFIG_FILE=str(config), GRAB_SERVER_URL=url, GRAB_TEST_URL=url,
-                   GRAB_OIDC_ISSUER=issuer_url, GRAB_OIDC_CLIENT_ID="grab",
+                   GRAB_OIDC_ISSUER=provider.issuer, GRAB_OIDC_CLIENT_ID="grab",
                    GRAB_OIDC_CLIENT_SECRET="grab-secret", QT_QPA_PLATFORM="offscreen",
                    QT_QUICK_BACKEND="software")
         command = [args.grabd.resolve(), "-data", str(root / "data"), "-listen", address,
@@ -134,6 +149,9 @@ def main():
                 check_unauthenticated(url)
                 sample = root / "example.txt"
                 sample.write_bytes(b"browser-authenticated upload")
+                provider.deny_login = True
+                cli_sign_in(args.grab.resolve(), env, check_browser_rejected, expect_success=False)
+                provider.deny_login = False
                 cli_sign_in(args.grab.resolve(), env, read_url)
                 share = upload(args.grab.resolve(), sample, env, url)
                 assert read_url(share)[0] == sample.read_bytes()

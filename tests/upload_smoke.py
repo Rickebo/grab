@@ -51,14 +51,14 @@ def upload(grab, path, env, url):
     return link
 
 
-def cli_sign_in(grab, env, browse):
+def cli_sign_in(grab, env, browse, *, expect_success=True):
     with subprocess.Popen([grab, "login"], env=env, stderr=subprocess.PIPE, text=True) as process:
         try:
             assert "Open this address" in process.stderr.readline()
             url = process.stderr.readline().strip()
             browse(url)
             _, message = process.communicate(timeout=20)
-            assert process.returncode == 0, message
+            assert (process.returncode == 0) == expect_success, message
         finally:
             if process.poll() is None:
                 process.kill()

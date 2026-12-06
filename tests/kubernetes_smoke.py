@@ -38,13 +38,13 @@ def run_cluster(chart, image, load, grab=None):
             if load:
                 subprocess.run(kind + ["load", "docker-image", image, "--name", cluster], check=True)
             if grab:
-                from authentik_smoke import ISSUER, install_authentik, test_authentik
+                from authentik_smoke import install_authentik, test_authentik
 
-                provider_port, password = live.enter_context(
+                issuer, password = live.enter_context(
                     install_authentik(kubectl, pathlib.Path(working), url)
                 )
                 authentication = [
-                    "--set-string", "oidc.issuer=" + ISSUER,
+                    "--set-string", "oidc.issuer=" + issuer,
                     "--set-string", "oidc.clientId=grab",
                     "--set-string", "oidc.existingSecret=grab-oidc",
                     "--set-string", "oidc.caConfigMap=authentik-ca",
@@ -64,7 +64,7 @@ def run_cluster(chart, image, load, grab=None):
             with forward(kubectl, port):
                 if grab:
                     durable, short, sample, env = test_authentik(
-                        grab, pathlib.Path(working), url, provider_port, password
+                        grab, pathlib.Path(working), url, password
                     )
                     expected = sample.read_bytes()
                 else:

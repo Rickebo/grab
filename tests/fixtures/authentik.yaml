@@ -6,7 +6,7 @@ spec:
   selector:
     app: authentik
   ports:
-    - port: 9443
+    - port: @AUTHENTIK_PORT@
       targetPort: 9445
 ---
 apiVersion: v1

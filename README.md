@@ -66,7 +66,8 @@ registry Secret.
 ### OpenID Connect with Authentik
 
 Create an OAuth2/OpenID provider of type **Confidential** with an asymmetric
-signing key. Use **Each provider has a different issuer** and register the
+signing key. Enable the authorization-code grant and the `openid` scope.
+Use **Each provider has a different issuer** and register the
 strict redirect URI `https://grab.example.org/auth/callback`. Associate the
 provider with an application such as `grab`. Use the application's policies to
 decide which users may upload.
