@@ -83,6 +83,16 @@ jobs:
             jq -e '[.manifests[].platform | select(.os == "linux") | .architecture]
                    | (index("amd64") != null and index("arm64") != null)'
           helm pull oci://ghcr.io/rickebo/charts/grab --version "$VERSION" --destination "$RUNNER_TEMP"
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache: false
+      - name: Test the published image and chart together on Kubernetes
+        run: |
+          go install sigs.k8s.io/kind@v0.30.0
+          docker pull "ghcr.io/rickebo/grab:$VERSION"
+          python3 tests/kubernetes_smoke.py --chart "$RUNNER_TEMP/grab-$VERSION.tgz" \
+            --image "ghcr.io/rickebo/grab:$VERSION" --load
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

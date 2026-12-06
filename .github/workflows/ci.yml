@@ -24,12 +24,15 @@ jobs:
           - os: ubuntu-24.04
             grab: build/grab
             grabd: build/grabd
+            desktop_test: build/grab-desktop-integration
           - os: macos-15
             grab: build/grab
             grabd: build/grabd
+            desktop_test: build/grab-desktop-integration
           - os: windows-2025
             grab: build/Release/grab.exe
             grabd: build/grabd.exe
+            desktop_test: build/Release/grab-desktop-integration.exe
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -37,6 +40,9 @@ jobs:
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
       - uses: jurplel/install-qt-action@v4
         with:
           version: "6.10.3"
@@ -72,14 +78,15 @@ jobs:
         run: |
           cmake --build build --config Release --parallel
           ctest --test-dir build -C Release --output-on-failure --no-tests=error
-      - name: Test upload and directory archive against the Go server
+      - name: Test desktop, CLI and retention against the Go server
         shell: bash
         env:
           GRAB_BIN: ${{ matrix.grab }}
           GRABD_BIN: ${{ matrix.grabd }}
+          DESKTOP_TEST: ${{ matrix.desktop_test }}
         run: |
           (cd server && go test ./... && go vet ./... && go build -o "../$GRABD_BIN" ./cmd/grabd)
-          python3 tests/upload_smoke.py --grab "$GRAB_BIN" --grabd "$GRABD_BIN"
+          python3 tests/upload_smoke.py --grab "$GRAB_BIN" --grabd "$GRABD_BIN" --desktop-test "$DESKTOP_TEST"
       - name: Package Linux desktop
         if: runner.os == 'Linux' && inputs.package
         env:
@@ -102,6 +109,57 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache: false
       - uses: azure/setup-helm@v4
       - run: helm lint packaging/helm/grab --set publicUrl=https://grab.example --set existingSecret=grab-token
-      - run: docker build -t grab-test server
+      - run: docker build -t grab-test:ci server
+      - name: Install kind
+        run: go install sigs.k8s.io/kind@v0.30.0
+      - name: Test Helm install, authenticated upload and persistence across pod replacement
+        run: python3 tests/kubernetes_smoke.py --chart packaging/helm/grab --image grab-test:ci --load
+
+  kde-wayland:
+    name: KDE Wayland desktop
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - name: Install Plasma and Qt dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            kwin-wayland kwin-common breeze dolphin kde-spectacle tesseract-ocr xdg-desktop-portal xdg-desktop-portal-kde \
+            dbus-daemon libglib2.0-bin \
+            libgl1-mesa-dri plasma-wayland-protocols libwayland-dev wl-clipboard \
+            qt6-base-dev qt6-declarative-dev qt6-wayland libarchive-dev libxkbcommon-dev \
+            qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+            qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript \
+            qml6-module-qt5compat-graphicaleffects \
+            at-spi2-core gir1.2-atspi-2.0 python3-gi
+      - name: Prepare software OpenGL for virtual KWin
+        run: |
+          if ! sudo modprobe vgem; then
+            sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
+            sudo modprobe vgem
+          fi
+          sudo udevadm settle
+          for device in /dev/dri/card* /dev/dri/renderD*; do
+            if test -c "$device"; then
+              sudo setfacl -m "u:$(id -un):rw" "$device"
+              test -r "$device" && test -w "$device"
+            fi
+          done
+      - name: Build and install grab
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build build --parallel
+          cmake --install build --prefix "$PWD/install"
+          (cd server && go build -o ../build/grabd ./cmd/grabd)
+      - name: Test the portal, snipper, clipboard and Dolphin action
+        run: /usr/bin/python3 tests/kde_smoke.py --grabd build/grabd --install install
