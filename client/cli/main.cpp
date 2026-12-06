@@ -2,6 +2,7 @@
 #include "config.h"
 #include "desktop_services.h"
 #include "login.h"
+#include "remote_upload.h"
 #include "upload.h"
 
 #include <QCommandLineParser>
@@ -99,6 +100,28 @@ int browserSession(bool signIn)
     return wait.exec();
 }
 
+QUrl uploadFile(QNetworkAccessManager &network, const grab::Config &config, const QString &path, QString *error)
+{
+    if (!config.usesGrabServer()) {
+        return grab::uploadToRemote(config, path, error);
+    }
+    std::unique_ptr<QNetworkReply> reply(grab::sendUpload(network, config, path, error));
+    if (!reply) {
+        return {};
+    }
+    QEventLoop loop;
+    QObject::connect(reply.get(), &QNetworkReply::finished, &loop, &QEventLoop::quit);
+    if (!reply->isFinished()) {
+        loop.exec();
+    }
+    const auto url = grab::uploadUrl(reply.get(), error);
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (!error->isEmpty() && (status == 0 || status >= 500)) {
+        *error += QStringLiteral(" Check the server, then retry the upload.");
+    }
+    return url;
+}
+
 int uploadPaths(const QStringList &paths, bool desktopNotification)
 {
     QString error;
@@ -136,23 +159,11 @@ int uploadPaths(const QStringList &paths, bool desktopNotification)
         }
 
         if (error.isEmpty()) {
-            std::unique_ptr<QNetworkReply> reply(grab::sendUpload(network, config, uploadPath, &error));
-            if (reply) {
-                QEventLoop loop;
-                QObject::connect(reply.get(), &QNetworkReply::finished, &loop, &QEventLoop::quit);
-                if (!reply->isFinished()) {
-                    loop.exec();
-                }
-                const auto url = grab::uploadUrl(reply.get(), &error);
-                const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-                if (!error.isEmpty() && (status == 0 || status >= 500)) {
-                    error += QStringLiteral(" Check the server, then retry the upload.");
-                }
-                if (url.isValid() && !url.isEmpty()) {
-                    const QString link = url.toString(QUrl::FullyEncoded);
-                    urls.append(link);
-                    output << link << Qt::endl;
-                }
+            const auto url = uploadFile(network, config, uploadPath, &error);
+            if (url.isValid() && !url.isEmpty()) {
+                const QString link = url.toString(QUrl::FullyEncoded);
+                urls.append(link);
+                output << link << Qt::endl;
             }
         }
         if (!error.isEmpty()) {

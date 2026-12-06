@@ -27,14 +27,32 @@ saved sign-in until it expires. `grab logout` removes the local session.
 - On Wayland, install `wl-clipboard` to copy links. On X11, install `xclip`.
   Dolphin notifications use `notify-send` when available.
 
-The first release uploads to the self-hosted HTTP API. Use HTTPS through your
-reverse proxy for remote access. The server controls expiry. Anyone who has a
-share URL can open its file before it expires. Store the upload token separately
-from share links.
+The self-hosted HTTP API manages link expiry. Use HTTPS through your reverse
+proxy for remote access. Anyone with a share URL can open its file before it
+expires. Store the upload token separately from share links.
 
-Direct S3, FTP/FTPS and SFTP uploads and capture of individual windows,
-including windows behind others, are planned. The macOS and Windows clients
+Capture of individual windows, including windows behind others, is planned. The macOS and Windows clients
 build from source and run in CI. The download targets Linux.
+
+### Direct uploads
+
+Choose S3, FTP, FTPS, or SFTP under **Upload destination**. Enter the endpoint
+and the HTTP or HTTPS address where the same files are served. Grab uploads
+to a unique subdirectory or key prefix below the configured endpoint and
+returns the matching public URL.
+
+- For S3, use a path-style endpoint such as `https://s3.eu-north-1.amazonaws.com/my-bucket/shared`.
+  Specify the region, access key ID and secret, plus a session token if required
+  by your credentials. Configure public downloads through a bucket policy or a
+  reverse proxy for the upload prefix.
+- S3 uploads with a retention period carry the tag `grab-retention-days`. Configure
+  an S3 lifecycle expiration rule matching that tag and day count for each
+  retention period you use. The bucket lifecycle policy controls uploads marked **Server default**.
+  FTP, FTPS, and SFTP retention requires a server-side cleanup policy for that directory.
+- For FTPS, use `ftp://` for explicit TLS or `ftps://` for implicit TLS.
+  If you use a private CA, set `CURL_CA_BUNDLE` to its PEM certificate bundle.
+- SFTP verifies the host against `~/.ssh/known_hosts` by default. You can use
+  a dedicated known-hosts file and either a password or a private key.
 
 ## Run the server
 
@@ -104,7 +122,7 @@ token uploads. Share URLs remain public until their retention period ends.
 ## Build from source
 
 You need a C++20 compiler, CMake, Qt 6.8 or newer with Qt Quick and, on Linux,
-Qt D-Bus, plus libarchive with Zstandard support. The server needs Go 1.26 or
+Qt D-Bus, plus libarchive with Zstandard support and libcurl with SFTP support. The server needs Go 1.26 or
 newer.
 
 ```sh
@@ -119,7 +137,7 @@ go build ./cmd/grabd
 ```
 
 The prebuilt Linux archive uses system Qt 6.10 or later, including Qt Quick
-and the Qt Wayland plugin, plus libarchive. Add the archive's `bin` directory
+and the Qt Wayland plugin, plus libarchive and libcurl. Add the archive's `bin` directory
 to your PATH. To enable the Dolphin action from an extracted archive, install
 `share/kio/servicemenus/grab-upload.desktop` as an executable file in
 `~/.local/share/kio/servicemenus`.
@@ -131,6 +149,7 @@ to your PATH. To enable the Dolphin action from an extracted archive, install
   with an upload token and through a local OIDC provider, save settings, and
   compare the downloaded snips to the selected source pixels. The CLI smoke test extracts both archive formats and
   checks share expiry, disk cleanup, and persistence across a server restart.
+- Linux CI checks direct uploads against RustFS, FTP, FTPS, and OpenSSH SFTP.
 - The KDE Wayland runner tests the installed binaries in a virtual Plasma
   session, including portal capture, the clipboard, and the Dolphin action.
 - The Kubernetes smoke test installs the chart on a disposable kind cluster.

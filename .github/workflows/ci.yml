@@ -49,13 +49,13 @@ jobs:
           cache: true
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libarchive-dev libgl1-mesa-dev libxkbcommon-dev libxcb-cursor0
+        run: sudo apt-get update && sudo apt-get install -y libarchive-dev libcurl4-openssl-dev libgl1-mesa-dev libxkbcommon-dev libxcb-cursor0
       - name: Install macOS dependencies
         if: runner.os == 'macOS'
-        run: brew install libarchive
+        run: brew install libarchive curl
       - name: Install Windows dependencies
         if: runner.os == 'Windows'
-        run: vcpkg install "libarchive[core,zstd]:x64-windows"
+        run: vcpkg install "libarchive[core,zstd]:x64-windows" "curl[ssh]:x64-windows"
       - name: Configure
         shell: bash
         env:
@@ -68,7 +68,8 @@ jobs:
                    "-DVCPKG_TARGET_TRIPLET=x64-windows")
           elif [[ "$RUNNER_OS" == 'macOS' ]]; then
             archive_prefix="$(brew --prefix libarchive)"
-            args+=("-DLibArchive_INCLUDE_DIR=$archive_prefix/include"
+            args+=("-DCURL_DIR=$(brew --prefix curl)/lib/cmake/CURL"
+                   "-DLibArchive_INCLUDE_DIR=$archive_prefix/include"
                    "-DLibArchive_LIBRARY=$archive_prefix/lib/libarchive.dylib")
           fi
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
@@ -96,6 +97,13 @@ jobs:
         run: |
           python3 -m pip install cryptography
           python3 tests/oidc_smoke.py --grab "$GRAB_BIN" --grabd "$GRABD_BIN" --desktop-test "$DESKTOP_TEST"
+      - name: Test direct uploads and public links
+        if: runner.os == 'Linux'
+        env:
+          GRAB_BIN: ${{ matrix.grab }}
+        run: |
+          python3 -m pip install boto3 pyftpdlib pyopenssl
+          python3 tests/direct_upload_smoke.py --grab "$GRAB_BIN"
       - name: Package Linux desktop
         if: runner.os == 'Linux' && inputs.package
         env:
@@ -170,7 +178,7 @@ jobs:
             kwin-wayland kwin-common breeze dolphin kde-spectacle tesseract-ocr xdg-desktop-portal xdg-desktop-portal-kde \
             dbus-daemon libglib2.0-bin \
             libgl1-mesa-dri plasma-wayland-protocols libwayland-dev wl-clipboard \
-            qt6-base-dev qt6-declarative-dev qt6-wayland libarchive-dev libxkbcommon-dev \
+            qt6-base-dev qt6-declarative-dev qt6-wayland libarchive-dev libcurl4-openssl-dev libxkbcommon-dev \
             qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
             qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript \
             qml6-module-qt5compat-graphicaleffects \

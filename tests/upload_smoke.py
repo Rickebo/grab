@@ -42,11 +42,11 @@ def wait_for_server(server, url):
     raise RuntimeError("local server failed to start")
 
 
-def upload(grab, path, env, url):
+def upload(grab, path, env, url, share_path="/s/"):
     link = subprocess.check_output(
         [grab, "upload", "--", str(path)], env=env, text=True, timeout=20
     ).strip()
-    if not link.startswith(url + "/s/"):
+    if not link.startswith(url + share_path):
         raise AssertionError(f"unexpected share URL: {link}")
     return link
 
@@ -100,9 +100,11 @@ def run_desktop(test, env, url, config):
         "GRAB_TEST_URL": url,
         "GRAB_TEST_TOKEN": TEST_TOKEN,
     })
-    assert json.loads(config.read_text(encoding="utf-8")) == {
-        "serverUrl": url, "token": TEST_TOKEN, "retentionDays": 2, "archiveFormat": "tar.zst",
-    }
+    settings = json.loads(config.read_text(encoding="utf-8"))
+    assert settings.items() >= {
+        "provider": "http", "serverUrl": url, "token": TEST_TOKEN,
+        "retentionDays": 2, "archiveFormat": "tar.zst",
+    }.items()
 
 
 def wait_until_expired(link):

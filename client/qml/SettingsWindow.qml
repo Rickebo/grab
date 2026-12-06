@@ -29,6 +29,16 @@ ApplicationWindow {
                                                     && typeof controller.openShortcutSettings === "function"
 
     // ---- draft and baseline
+    property string draftProvider: "http"
+    property var draftRemote: ({})
+    property string baseProvider: "http"
+    property var baseRemote: ({})
+    readonly property bool direct: draftProvider !== "http"
+    readonly property bool s3: draftProvider === "s3"
+    readonly property string destinationUrl: direct ? remoteValue("remoteUrl") : cleanUrl
+    readonly property string destinationError: direct ? qsTr("Enter the destination, public URL and credentials.")
+        : (canSignIn ? qsTr("Enter a valid server address and credentials.") : qsTr("Enter a valid server address and token first."))
+
     property string draftUrl: ""
     property string draftToken: ""
     property string draftArchive: "zip"
@@ -44,10 +54,14 @@ ApplicationWindow {
     readonly property string tokenError: canSignIn && draftToken === "" ? "" : FormLogic.checkToken(draftToken)
     readonly property string cleanUrl: urlCheck.error !== "" ? draftUrl.trim() : urlCheck.value
     readonly property bool uploadDirty: cleanUrl !== baseUrl || draftToken !== baseToken || draftRetention !== baseRetention
+        || draftProvider !== baseProvider || JSON.stringify(draftRemote) !== JSON.stringify(baseRemote)
     readonly property bool filesDirty: draftArchive !== baseArchive
     readonly property bool dirty: uploadDirty || filesDirty
-    readonly property bool valid: urlCheck.error === "" && tokenError === ""
-    readonly property bool firstRun: baseUrl === "" && baseToken === ""
+    readonly property bool valid: direct
+        ? remoteValue("remoteUrl").trim() !== "" && remoteValue("shareBaseUrl").trim() !== "" && remoteValue("username") !== ""
+          && (!s3 || (remoteValue("region").trim() !== "" && remoteValue("secret") !== ""))
+        : urlCheck.error === "" && tokenError === ""
+    readonly property bool firstRun: baseProvider === "http" && baseUrl === "" && baseToken === ""
 
     // ---- form feedback
     property bool touchedUrl: false
@@ -55,12 +69,10 @@ ApplicationWindow {
     property string urlNote: ""
     property string tokenNote: ""
     property string retentionNote: ""
-    property string providerNote: ""
     property bool revealed: false
-    property bool moreProviders: false
     property bool showNextShortcut: false
-    readonly property string urlErrorShown: touchedUrl ? urlCheck.error : ""
-    readonly property string tokenErrorShown: touchedToken ? tokenError : ""
+    readonly property string urlErrorShown: touchedUrl && !direct ? urlCheck.error : ""
+    readonly property string tokenErrorShown: touchedToken && !direct ? tokenError : ""
     readonly property int problems: (urlErrorShown !== "" ? 1 : 0) + (tokenErrorShown !== "" ? 1 : 0)
 
     // ---- test / save tracking
@@ -70,9 +82,12 @@ ApplicationWindow {
     property bool hasTested: false
     property string testedUrl: ""
     property string testedToken: ""
+    property string testedProvider: ""
+    property string testedRemote: ""
     property bool testedOk: false
     property var testedInfo: ({})
-    readonly property bool testedMatchesDraft: hasTested && testedUrl === cleanUrl && testedToken === draftToken
+    readonly property bool testedMatchesDraft: hasTested && testedUrl === destinationUrl
+        && testedToken === draftToken && testedProvider === draftProvider && testedRemote === JSON.stringify(draftRemote)
     // Server limits apply only while they describe the values that were tested.
     readonly property var activeInfo: testedOk && testedMatchesDraft ? testedInfo : ({})
     readonly property bool maxKnown: FormLogic.retentionMaxKnown(activeInfo)
@@ -92,9 +107,9 @@ ApplicationWindow {
     readonly property bool unverified: !dirty && savedNote === "unverified" && !(testedOk && testedMatchesDraft)
 
     readonly property string testBlockedReason: testing ? qsTr("A connection test is running.")
-        : (!valid ? qsTr("Enter a valid server address and token first.") : "")
+        : (!valid ? destinationError : "")
     readonly property string saveBlockedReason: testing ? qsTr("Wait for the connection test to finish.")
-        : (!valid ? qsTr("Enter a valid server address and token first.")
+        : (!valid ? destinationError
                   : (!dirty ? qsTr("There are no changes to save.") : ""))
 
     readonly property string footerKind: {
@@ -109,13 +124,13 @@ ApplicationWindow {
             return ctlStatus;
         if (testing)
             return stillWaiting ? qsTr("Still waiting. The server may be slow or unreachable.")
-                                : qsTr("Contacting %1…").arg(hostOf(cleanUrl));
+                                : qsTr("Contacting %1…").arg(hostOf(destinationUrl));
         if (flashText !== "")
             return flashText;
         if (problems > 0)
             return problems === 1 ? qsTr("1 problem") : qsTr("%1 problems").arg(problems);
         if (firstRun && !valid)
-            return canSignIn ? qsTr("Enter a server address.") : qsTr("Enter a server address and token.");
+            return direct ? destinationError : canSignIn ? qsTr("Enter a server address.") : qsTr("Enter a server address and token.");
         if (cardStale)
             return dirty ? qsTr("Unsaved changes · Settings changed since last test") : qsTr("Settings changed since last test");
         if (dirty)
@@ -156,7 +171,22 @@ ApplicationWindow {
         flashTimer.restart();
     }
 
+    function remoteValue(key: string): string {
+        if (draftRemote[key] !== undefined)
+            return String(draftRemote[key]);
+        return key === "region" ? "us-east-1" : "";
+    }
+
+    function chooseProvider(provider: string) {
+        if (draftProvider !== provider) {
+            draftProvider = provider;
+            draftRemote = provider === baseProvider ? baseRemote : ({});
+        }
+    }
+
     function loadFromController() {
+        baseProvider = has("provider") ? String(controller.provider) : "http";
+        baseRemote = has("remote") ? controller.remote : ({});
         baseUrl = has("serverUrl") ? String(controller.serverUrl) : "";
         baseToken = has("token") ? String(controller.token) : "";
         baseArchive = has("archiveFormat") && String(controller.archiveFormat) === "tar.zst" ? "tar.zst" : "zip";
@@ -165,6 +195,8 @@ ApplicationWindow {
     }
 
     function resetDraft() {
+        draftProvider = baseProvider;
+        draftRemote = baseRemote;
         draftUrl = baseUrl;
         draftToken = baseToken;
         draftArchive = baseArchive;
@@ -190,6 +222,10 @@ ApplicationWindow {
         controller.token = draftToken;
         controller.archiveFormat = draftArchive;
         controller.retentionDays = draftRetention;
+        if (has("provider")) {
+            controller.provider = draftProvider;
+            controller.remote = draftRemote;
+        }
     }
 
     function test() {
@@ -203,7 +239,9 @@ ApplicationWindow {
         writeDraftToController();
         lastAction = "test";
         hasTested = true;
-        testedUrl = cleanUrl;
+        testedUrl = destinationUrl;
+        testedProvider = draftProvider;
+        testedRemote = JSON.stringify(draftRemote);
         testedToken = draftToken;
         testedOk = false;
         testedInfo = ({});
@@ -268,6 +306,8 @@ ApplicationWindow {
         baseUrl = cleanUrl;
         baseToken = draftToken;
         baseArchive = draftArchive;
+        baseProvider = draftProvider;
+        baseRemote = draftRemote;
         baseRetention = draftRetention;
         draftUrl = baseUrl;
         var verified = testedOk && testedMatchesDraft;
@@ -333,18 +373,13 @@ ApplicationWindow {
             sidebar.forceActiveFocus(Qt.TabFocusReason);
     }
 
-    function explain(text: string) {
-        providerNote = text;
-        say(text);
-    }
-
     function guardSave() {
         if (!valid) {
             guard.close();
             touchedUrl = true;
             touchedToken = true;
             page = 0;
-            (urlCheck.error !== "" ? urlField : tokenField).forceActiveFocus(Qt.TabFocusReason);
+            (direct ? destinationOptions : (urlCheck.error !== "" ? urlField : tokenField)).forceActiveFocus(Qt.TabFocusReason);
             return;
         }
         guard.close();
@@ -705,351 +740,385 @@ ApplicationWindow {
                         }
                     }
 
-                    // The one live destination. Other providers live in the disclosure at the bottom.
-                    Rectangle {
-                        objectName: "providerRow"
+                    FieldLabel {
+                        plain: qsTr("Upload destination")
+                    }
+
+                    ComboBox {
+                        id: destinationOptions
+                        objectName: "destinationOptions"
                         Layout.fillWidth: true
-                        implicitHeight: providerRowLayout.implicitHeight + 2 * Theme.s2
-                        radius: Theme.radiusControl
-                        color: Theme.surface
-                        border.width: 1
-                        border.color: Theme.border
+                        textRole: "label"
+                        valueRole: "value"
+                        Accessible.name: qsTr("Upload destination")
+                        model: [
+                            { label: qsTr("Grab server (HTTP/S)"), value: "http" },
+                            { label: qsTr("S3"), value: "s3" },
+                            { label: qsTr("FTP"), value: "ftp" },
+                            { label: qsTr("FTPS"), value: "ftps" },
+                            { label: qsTr("SFTP"), value: "sftp" }
+                        ]
+                        currentIndex: model.findIndex(option => option.value === root.draftProvider)
+                        onActivated: root.chooseProvider(currentValue)
+                    }
 
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: qsTr("Uploads go to: Home server, HTTP(S) grab server, live")
+                    ColumnLayout {
+                        id: directFields
+                        objectName: "directFields"
+                        Layout.fillWidth: true
+                        visible: root.direct
+                        spacing: Theme.s2
 
-                        RowLayout {
-                            id: providerRowLayout
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.leftMargin: Theme.s3
-                            anchors.rightMargin: Theme.s3
-                            spacing: Theme.s2
+                        Repeater {
+                            model: [
+                                { key: "remoteUrl", label: qsTr("Upload endpoint"), help: root.s3
+                                    ? qsTr("Include the bucket and optional prefix after the host.")
+                                    : qsTr("Include the upload directory after the host.") },
+                                { key: "shareBaseUrl", label: qsTr("Public download URL"),
+                                    help: qsTr("Use the HTTP or HTTPS address that serves the upload directory.") },
+                                { key: "username", label: root.s3 ? qsTr("Access key ID") : qsTr("User name") },
+                                { key: "secret", label: root.s3 ? qsTr("Secret access key") : qsTr("Password or key passphrase"),
+                                    password: true },
+                                { key: "region", label: qsTr("Region"), hidden: !root.s3 },
+                                { key: "sessionToken", label: qsTr("Session token (optional)"), password: true, hidden: !root.s3 },
+                                { key: "privateKey", label: qsTr("SSH private key path (optional)"),
+                                    hidden: root.draftProvider !== "sftp" },
+                                { key: "knownHosts", label: qsTr("SSH known_hosts path"),
+                                    help: qsTr("Defaults to ~/.ssh/known_hosts."), hidden: root.draftProvider !== "sftp" }
+                            ]
 
-                            GIcon {
-                                name: "link"
-                            }
-
-                            GText {
-                                kind: "strong"
-                                text: qsTr("Home server")
-                                Accessible.ignored: true
-                            }
-
-                            GText {
+                            GTextField {
+                                required property var modelData
+                                objectName: modelData.key
                                 Layout.fillWidth: true
-                                muted: true
-                                text: qsTr("HTTP(S) grab server")
-                                elide: Text.ElideRight
-                                wrapMode: Text.NoWrap
-                                Accessible.ignored: true
-                            }
-
-                            GBadge {
-                                text: qsTr("Live")
-                                tone: Theme.success
-                                outline: Theme.success
+                                visible: !modelData.hidden
+                                label: modelData.label
+                                help: modelData.help || ""
+                                echoMode: modelData.password ? TextInput.Password : TextInput.Normal
+                                text: root.remoteValue(modelData.key)
+                                onTextEdited: {
+                                    const fields = Object.assign({}, root.draftRemote);
+                                    fields[modelData.key] = text;
+                                    root.draftRemote = fields;
+                                }
                             }
                         }
                     }
 
-                    FieldLabel {
-                        plain: qsTr("Server URL")
-                        mnemonic: qsTr("S")
-                    }
-
-                    GTextField {
-                        id: urlField
-                        objectName: "urlField"
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        label: qsTr("Server URL")
-                        help: qsTr("The address of your grab server. https:// is added if you leave it out.")
-                        message: root.urlErrorShown !== "" ? root.urlErrorShown
-                               : (root.urlCheck.warning !== "" ? root.urlCheck.warning : root.urlNote)
-                        invalid: root.urlErrorShown !== ""
-                        placeholderText: "https://grab.example.lan"
-                        inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
-                        text: root.draftUrl
-                        onTextEdited: {
-                            root.draftUrl = text;
-                            root.urlNote = "";
-                            urlPause.restart();
+                        visible: !root.direct
+                        spacing: Theme.s2
+
+                        FieldLabel {
+                            plain: qsTr("Server URL")
+                            mnemonic: qsTr("S")
                         }
-                        onActiveFocusChanged: if (!activeFocus) root.commitUrl()
-                    }
-
-                    GText {
-                        Layout.fillWidth: true
-                        kind: "caption"
-                        muted: true
-                        text: urlField.help
-                        Accessible.ignored: true
-                    }
-
-                    GBanner {
-                        objectName: "urlMessage"
-                        Layout.fillWidth: true
-                        framed: false
-                        visible: text !== ""
-                        kind: root.urlErrorShown !== "" ? "error" : (root.urlCheck.warning !== "" ? "warning" : "info")
-                        text: urlField.message
-                        onTextChanged: if (kind === "warning" && text !== "") root.say(text)
-                    }
-
-                    FieldLabel {
-                        plain: qsTr("Access token")
-                        mnemonic: qsTr("A")
-                    }
-
-                    GridLayout {
-                        id: tokenGrid
-                        Layout.fillWidth: true
-                        columns: width < Theme.base * 34 ? 1 : 2
-                        columnSpacing: Theme.s2
-                        rowSpacing: Theme.s2
 
                         GTextField {
-                            id: tokenField
-                            objectName: "tokenField"
+                            id: urlField
+                            objectName: "urlField"
                             Layout.fillWidth: true
-                            label: root.canSignIn ? qsTr("Access token (optional)") : qsTr("Access token")
-                            help: qsTr("Stored in grab's config file, readable only by your user account.")
-                            // The token itself never appears in accessible text.
-                            message: (root.draftToken !== "" ? qsTr("Token set, hidden.") : qsTr("No token set."))
-                                     + (root.tokenErrorShown !== "" ? " " + root.tokenErrorShown
-                                                                   : (root.tokenNote !== "" ? " " + root.tokenNote : ""))
-                            invalid: root.tokenErrorShown !== ""
-                            echoMode: root.revealed ? TextInput.Normal : TextInput.Password
-                            inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
-                            text: root.draftToken
+                            label: qsTr("Server URL")
+                            help: qsTr("The address of your grab server. https:// is added if you leave it out.")
+                            message: root.urlErrorShown !== "" ? root.urlErrorShown
+                                   : (root.urlCheck.warning !== "" ? root.urlCheck.warning : root.urlNote)
+                            invalid: root.urlErrorShown !== ""
+                            placeholderText: "https://grab.example.lan"
+                            inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                            text: root.draftUrl
                             onTextEdited: {
-                                // Pasting with Ctrl+V lands here: surrounding whitespace is dropped.
-                                var t = text.trim();
-                                if (t !== text && t.length >= text.length - 4 && text.length > 8)
-                                    root.tokenNote = qsTr("Pasted, %1 characters").arg(t.length);
-                                else
-                                    root.tokenNote = "";
-                                root.draftToken = t;
-                                tokenPause.restart();
+                                root.draftUrl = text;
+                                root.urlNote = "";
+                                urlPause.restart();
                             }
-                            onActiveFocusChanged: if (!activeFocus) root.touchedToken = root.touchedToken || root.draftToken !== ""
+                            onActiveFocusChanged: if (!activeFocus) root.commitUrl()
                         }
 
-                        RowLayout {
-                            spacing: Theme.s2
+                        GText {
+                            Layout.fillWidth: true
+                            kind: "caption"
+                            muted: true
+                            text: urlField.help
+                            Accessible.ignored: true
+                        }
 
-                            GButton {
-                                id: revealButton
-                                objectName: "revealButton"
-                                iconName: root.revealed ? "eye-off" : "eye"
-                                text: root.revealed ? qsTr("Hide") : qsTr("Show")
-                                description: root.revealed ? qsTr("Hides the token.") : qsTr("Shows the token on screen.")
-                                onActivated: root.revealed = !root.revealed
+                        GBanner {
+                            objectName: "urlMessage"
+                            Layout.fillWidth: true
+                            framed: false
+                            visible: text !== ""
+                            kind: root.urlErrorShown !== "" ? "error" : (root.urlCheck.warning !== "" ? "warning" : "info")
+                            text: urlField.message
+                            onTextChanged: if (kind === "warning" && text !== "") root.say(text)
+                        }
+
+                        FieldLabel {
+                            plain: qsTr("Access token")
+                            mnemonic: qsTr("A")
+                        }
+
+                        GridLayout {
+                            id: tokenGrid
+                            Layout.fillWidth: true
+                            columns: width < Theme.base * 34 ? 1 : 2
+                            columnSpacing: Theme.s2
+                            rowSpacing: Theme.s2
+
+                            GTextField {
+                                id: tokenField
+                                objectName: "tokenField"
+                                Layout.fillWidth: true
+                                label: root.canSignIn ? qsTr("Access token (optional)") : qsTr("Access token")
+                                help: qsTr("Stored in grab's config file, readable only by your user account.")
+                                // The token itself never appears in accessible text.
+                                message: (root.draftToken !== "" ? qsTr("Token set, hidden.") : qsTr("No token set."))
+                                         + (root.tokenErrorShown !== "" ? " " + root.tokenErrorShown
+                                                                       : (root.tokenNote !== "" ? " " + root.tokenNote : ""))
+                                invalid: root.tokenErrorShown !== ""
+                                echoMode: root.revealed ? TextInput.Normal : TextInput.Password
+                                inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                                text: root.draftToken
+                                onTextEdited: {
+                                    // Pasting with Ctrl+V lands here: surrounding whitespace is dropped.
+                                    var t = text.trim();
+                                    if (t !== text && t.length >= text.length - 4 && text.length > 8)
+                                        root.tokenNote = qsTr("Pasted, %1 characters").arg(t.length);
+                                    else
+                                        root.tokenNote = "";
+                                    root.draftToken = t;
+                                    tokenPause.restart();
+                                }
+                                onActiveFocusChanged: if (!activeFocus) root.touchedToken = root.touchedToken || root.draftToken !== ""
                             }
 
-                            GButton {
-                                id: pasteButton
-                                objectName: "pasteButton"
-                                text: qsTr("Paste")
-                                description: qsTr("Replaces the token with the clipboard text.")
-                                onActivated: root.pasteToken()
-                            }
-                        }
-                    }
+                            RowLayout {
+                                spacing: Theme.s2
 
-                    GText {
-                        Layout.fillWidth: true
-                        kind: "caption"
-                        muted: true
-                        text: qsTr("Stored in grab's config file, readable only by your user account. To create one, run \"openssl rand -hex 32\" and set the same value as GRAB_TOKEN on the server.")
-                    }
+                                GButton {
+                                    id: revealButton
+                                    objectName: "revealButton"
+                                    iconName: root.revealed ? "eye-off" : "eye"
+                                    text: root.revealed ? qsTr("Hide") : qsTr("Show")
+                                    description: root.revealed ? qsTr("Hides the token.") : qsTr("Shows the token on screen.")
+                                    onActivated: root.revealed = !root.revealed
+                                }
 
-                    GBanner {
-                        objectName: "tokenMessage"
-                        Layout.fillWidth: true
-                        framed: false
-                        visible: text !== ""
-                        kind: root.tokenErrorShown !== "" ? "error" : "info"
-                        text: root.tokenErrorShown !== "" ? root.tokenErrorShown : root.tokenNote
-                    }
-
-                    Flow {
-                        Layout.fillWidth: true
-                        visible: root.canSignIn && root.draftToken === ""
-                        spacing: Theme.s2
-
-                        GButton {
-                            objectName: "browserSignInButton"
-                            variant: "secondary"
-                            text: qsTr("Sign in with browser")
-                            visible: !root.signingIn
-                            enabled: root.urlCheck.error === "" && !root.ctlBusy
-                            onActivated: root.beginSignIn()
-                        }
-
-                        GButton {
-                            variant: "ghost"
-                            text: qsTr("Cancel sign-in")
-                            visible: root.signingIn
-                            onActivated: root.controller.cancelSignIn()
-                        }
-
-                        GButton {
-                            objectName: "forgetSignInButton"
-                            variant: "ghost"
-                            text: qsTr("Forget saved sign-in")
-                            visible: !root.signingIn
-                            enabled: root.urlCheck.error === "" && !root.ctlBusy
-                            onActivated: {
-                                root.commitUrl();
-                                root.writeDraftToController();
-                                root.lastAction = "browser";
-                                root.controller.signOut();
-                            }
-                        }
-                    }
-
-                    GBanner {
-                        objectName: "browserSignInStatus"
-                        Layout.fillWidth: true
-                        visible: root.lastAction === "browser" && root.ctlStatus !== ""
-                        kind: root.ctlKind === "error" ? "error" : "info"
-                        text: visible ? root.ctlStatus : ""
-                    }
-
-                    FieldLabel {
-                        plain: qsTr("Retention")
-                        mnemonic: qsTr("R")
-                    }
-
-                    Flow {
-                        id: chipFlow
-                        objectName: "retentionChips"
-                        Layout.fillWidth: true
-                        spacing: Theme.s2
-
-                        readonly property bool anyChecked: FormLogic.RETENTION_PRESETS.indexOf(root.draftRetention) >= 0
-
-                        function move(from: int, delta: int) {
-                            var n = chipRepeater.count;
-                            for (var k = 1; k <= n; k++) {
-                                var index = (from + delta * k + n * k) % n;
-                                var chip = chipRepeater.itemAt(index);
-                                if (chip.enabled) {
-                                    chip.forceActiveFocus(Qt.TabFocusReason);
-                                    root.setRetention(FormLogic.RETENTION_PRESETS[index], true);
-                                    return;
+                                GButton {
+                                    id: pasteButton
+                                    objectName: "pasteButton"
+                                    text: qsTr("Paste")
+                                    description: qsTr("Replaces the token with the clipboard text.")
+                                    onActivated: root.pasteToken()
                                 }
                             }
                         }
 
-                        Accessible.role: Accessible.Grouping
-                        Accessible.name: qsTr("Retention presets")
+                        GText {
+                            Layout.fillWidth: true
+                            kind: "caption"
+                            muted: true
+                            text: qsTr("Stored in grab's config file, readable only by your user account. To create one, run \"openssl rand -hex 32\" and set the same value as GRAB_TOKEN on the server.")
+                        }
 
-                        Repeater {
-                            id: chipRepeater
-                            model: FormLogic.RETENTION_PRESETS
+                        GBanner {
+                            objectName: "tokenMessage"
+                            Layout.fillWidth: true
+                            framed: false
+                            visible: text !== ""
+                            kind: root.tokenErrorShown !== "" ? "error" : "info"
+                            text: root.tokenErrorShown !== "" ? root.tokenErrorShown : root.tokenNote
+                        }
 
-                            delegate: GChip {
-                                id: chip
+                        Flow {
+                            Layout.fillWidth: true
+                            visible: root.canSignIn && root.draftToken === ""
+                            spacing: Theme.s2
 
-                                required property int modelData
-                                required property int index
-                                readonly property int days: modelData
+                            GButton {
+                                objectName: "browserSignInButton"
+                                variant: "default"
+                                text: qsTr("Sign in with browser")
+                                visible: !root.signingIn
+                                enabled: root.urlCheck.error === "" && !root.ctlBusy
+                                onActivated: root.beginSignIn()
+                            }
 
-                                objectName: "chip" + modelData
-                                text: modelData === 0 ? qsTr("Server default") : FormLogic.daysText(modelData)
-                                checked: root.draftRetention === modelData
-                                enabled: !(root.maxKnown && modelData > root.retentionMax)
-                                description: enabled ? "" : qsTr("Server allows at most %1.").arg(FormLogic.daysText(root.retentionMax))
-                                // One tab stop for the group; Left/Right move inside it.
-                                focusPolicy: checked || activeFocus || (!chipFlow.anyChecked && index === 0) ? Qt.StrongFocus : Qt.ClickFocus
-                                onChosen: root.setRetention(modelData, true)
-                                Keys.onLeftPressed: chipFlow.move(index, -1)
-                                Keys.onRightPressed: chipFlow.move(index, 1)
+                            GButton {
+                                variant: "ghost"
+                                text: qsTr("Cancel sign-in")
+                                visible: root.signingIn
+                                onActivated: root.controller.cancelSignIn()
+                            }
+
+                            GButton {
+                                objectName: "forgetSignInButton"
+                                variant: "ghost"
+                                text: qsTr("Forget saved sign-in")
+                                visible: !root.signingIn
+                                enabled: root.urlCheck.error === "" && !root.ctlBusy
+                                onActivated: {
+                                    root.commitUrl();
+                                    root.writeDraftToController();
+                                    root.lastAction = "browser";
+                                    root.controller.signOut();
+                                }
                             }
                         }
+
+                        GBanner {
+                            objectName: "browserSignInStatus"
+                            Layout.fillWidth: true
+                            visible: root.lastAction === "browser" && root.ctlStatus !== ""
+                            kind: root.ctlKind === "error" ? "error" : "info"
+                            text: visible ? root.ctlStatus : ""
+                        }
+
                     }
 
-                    GSpinBox {
-                        id: retentionSpin
-                        objectName: "retentionSpin"
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        Layout.maximumWidth: Math.round(Theme.base * 24)
-                        label: qsTr("Retention")
-                        help: retentionSentence.text + " " + retentionHelp.text
-                        from: 0
-                        to: root.retentionMax
-                        value: root.draftRetention
-                        // A new function whenever the server limits change, so the text refreshes.
-                        textFromValue: {
-                            var info = root.activeInfo;
-                            return function (value, locale) {
-                                return FormLogic.retentionLabel(value, info);
-                            };
+                        visible: !root.direct || root.s3
+                        spacing: Theme.s2
+
+                        FieldLabel {
+                            plain: qsTr("Retention")
+                            mnemonic: qsTr("R")
                         }
-                        valueFromText: function (text, locale) {
-                            var n = FormLogic.parseRetentionText(text);
-                            if (n < 0) {
-                                root.retentionNote = qsTr("Enter a whole number of days, or 0 for the server default.");
+
+                        Flow {
+                            id: chipFlow
+                            objectName: "retentionChips"
+                            Layout.fillWidth: true
+                            spacing: Theme.s2
+
+                            readonly property bool anyChecked: FormLogic.RETENTION_PRESETS.indexOf(root.draftRetention) >= 0
+
+                            function move(from: int, delta: int) {
+                                var n = chipRepeater.count;
+                                for (var k = 1; k <= n; k++) {
+                                    var index = (from + delta * k + n * k) % n;
+                                    var chip = chipRepeater.itemAt(index);
+                                    if (chip.enabled) {
+                                        chip.forceActiveFocus(Qt.TabFocusReason);
+                                        root.setRetention(FormLogic.RETENTION_PRESETS[index], true);
+                                        return;
+                                    }
+                                }
+                            }
+
+                            Accessible.role: Accessible.Grouping
+                            Accessible.name: qsTr("Retention presets")
+
+                            Repeater {
+                                id: chipRepeater
+                                model: FormLogic.RETENTION_PRESETS
+
+                                delegate: GChip {
+                                    id: chip
+
+                                    required property int modelData
+                                    required property int index
+                                    readonly property int days: modelData
+
+                                    objectName: "chip" + modelData
+                                    text: modelData === 0 ? qsTr("Server default") : FormLogic.daysText(modelData)
+                                    checked: root.draftRetention === modelData
+                                    enabled: !(root.maxKnown && modelData > root.retentionMax)
+                                    description: enabled ? "" : qsTr("Server allows at most %1.").arg(FormLogic.daysText(root.retentionMax))
+                                    // One tab stop for the group; Left/Right move inside it.
+                                    focusPolicy: checked || activeFocus || (!chipFlow.anyChecked && index === 0) ? Qt.StrongFocus : Qt.ClickFocus
+                                    onChosen: root.setRetention(modelData, true)
+                                    Keys.onLeftPressed: chipFlow.move(index, -1)
+                                    Keys.onRightPressed: chipFlow.move(index, 1)
+                                }
+                            }
+                        }
+
+                        GSpinBox {
+                            id: retentionSpin
+                            objectName: "retentionSpin"
+                            Layout.fillWidth: true
+                            Layout.maximumWidth: Math.round(Theme.base * 24)
+                            label: qsTr("Retention")
+                            help: retentionSentence.text + " " + retentionHelp.text
+                            from: 0
+                            to: root.retentionMax
+                            value: root.draftRetention
+                            // A new function whenever the server limits change, so the text refreshes.
+                            textFromValue: {
+                                var info = root.activeInfo;
+                                return function (value, locale) {
+                                    return FormLogic.retentionLabel(value, info);
+                                };
+                            }
+                            valueFromText: function (text, locale) {
+                                var n = FormLogic.parseRetentionText(text);
+                                if (n < 0) {
+                                    root.retentionNote = qsTr("Enter a whole number of days, or 0 for the server default.");
+                                    return root.draftRetention;
+                                }
+                                root.setRetention(n, true);
                                 return root.draftRetention;
                             }
-                            root.setRetention(n, true);
-                            return root.draftRetention;
-                        }
-                        onValueModified: root.setRetention(value, true)
-                        Keys.onPressed: (event) => {
-                            if (event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown) {
-                                root.setRetention(Math.max(0, root.draftRetention + (event.key === Qt.Key_PageUp ? 10 : -10)), true);
-                                event.accepted = true;
+                            onValueModified: root.setRetention(value, true)
+                            Keys.onPressed: (event) => {
+                                if (event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown) {
+                                    root.setRetention(Math.max(0, root.draftRetention + (event.key === Qt.Key_PageUp ? 10 : -10)), true);
+                                    event.accepted = true;
+                                }
                             }
                         }
-                    }
 
-                    GText {
-                        objectName: "retentionUnit"
-                        Layout.fillWidth: true
-                        kind: "caption"
-                        muted: true
-                        text: root.maxKnown
-                              ? qsTr("Days; 0 means the server default. This server allows up to %1.").arg(root.retentionMax)
-                              : qsTr("Days; 0 means the server default. Your server may reject values above its limit. Run Test connection to see it.")
-                    }
+                        GText {
+                            objectName: "retentionUnit"
+                            Layout.fillWidth: true
+                            kind: "caption"
+                            muted: true
+                            text: root.s3 ? qsTr("Days. 0 uses the bucket's default lifecycle policy.") : root.maxKnown
+                                  ? qsTr("Days; 0 means the server default. This server allows up to %1.").arg(root.retentionMax)
+                                  : qsTr("Days; 0 means the server default. Your server may reject values above its limit. Run Test connection to see it.")
+                        }
 
-                    GText {
-                        id: retentionSentence
-                        objectName: "retentionSentence"
-                        Layout.fillWidth: true
-                        text: FormLogic.retentionSentence(root.draftRetention, root.activeInfo)
-                    }
+                        GText {
+                            id: retentionSentence
+                            objectName: "retentionSentence"
+                            Layout.fillWidth: true
+                            visible: !root.direct
+                            text: FormLogic.retentionSentence(root.draftRetention, root.activeInfo)
+                        }
 
-                    GBanner {
-                        objectName: "retentionNote"
-                        Layout.fillWidth: true
-                        framed: false
-                        visible: text !== ""
-                        text: root.retentionNote
-                    }
+                        GBanner {
+                            objectName: "retentionNote"
+                            Layout.fillWidth: true
+                            framed: false
+                            visible: text !== ""
+                            text: root.retentionNote
+                        }
 
-                    GText {
-                        id: retentionHelp
-                        objectName: "neverDeletes"
-                        Layout.fillWidth: true
-                        kind: "caption"
-                        muted: true
-                        text: qsTr("grab never deletes files on the server; the server removes expired uploads. Changing this affects new uploads only.")
+                        GText {
+                            id: retentionHelp
+                            objectName: "neverDeletes"
+                            Layout.fillWidth: true
+                            kind: "caption"
+                            muted: true
+                            text: root.s3 ? qsTr("Configure a bucket lifecycle rule for the grab-retention-days object tag.")
+                                : qsTr("Your grab server removes expired uploads. Changes apply to new uploads.")
+                        }
+
                     }
 
                     GText {
                         Layout.fillWidth: true
                         Layout.topMargin: Theme.s3
                         kind: "strong"
+                        visible: !root.direct
                         text: qsTr("What this server supports")
                     }
 
                     GridLayout {
                         objectName: "capStrip"
+                        visible: !root.direct
                         Layout.fillWidth: true
                         columns: width < Theme.base * 34 ? 1 : 2
                         columnSpacing: Theme.s2
@@ -1120,115 +1189,6 @@ ApplicationWindow {
                         }
                     }
 
-                    // ---- other providers: visible, honest, never a fake form
-                    GButton {
-                        id: moreButton
-                        objectName: "moreProvidersButton"
-                        Layout.fillWidth: true
-                        Layout.topMargin: Theme.s3
-                        variant: "ghost"
-                        iconName: "info"
-                        text: qsTr("More providers: S3, FTP, FTPS, SFTP (coming later)")
-                        description: root.moreProviders ? qsTr("Expanded. Activate to hide the list and the comparison.")
-                                                        : qsTr("Collapsed. Activate to show the list and the comparison.")
-                        onActivated: {
-                            root.moreProviders = !root.moreProviders;
-                            if (root.moreProviders) {
-                                Qt.callLater(() => {
-                                    const top = providers.mapToItem(uploadPage.contentItem, 0, 0).y;
-                                    uploadPage.contentY = Math.max(0, Math.min(top, uploadPage.contentHeight - uploadPage.height));
-                                });
-                            }
-                        }
-                    }
-
-                    ColumnLayout {
-                        id: providers
-                        objectName: "moreProviders"
-                        visible: root.moreProviders
-                        Layout.fillWidth: true
-                        spacing: Theme.s2
-
-                        Repeater {
-                            model: ["S3", "FTP", "FTPS", "SFTP"]
-
-                            delegate: PlannedRow {
-                                required property string modelData
-                                objectName: "provider" + modelData
-                                title: modelData
-                                reason: qsTr("%1 isn't available yet. It is planned for a later version.").arg(modelData)
-                            }
-                        }
-
-                        PlannedRow {
-                            objectName: "addProfile"
-                            title: qsTr("Add profile")
-                            value: qsTr("One profile, \"Home server\", is available today.")
-                            reason: qsTr("More than one profile is planned for a later version.")
-                        }
-
-                        GText {
-                            Layout.fillWidth: true
-                            Layout.topMargin: Theme.s2
-                            kind: "strong"
-                            text: qsTr("What each provider supports")
-                        }
-
-                        GridLayout {
-                            id: matrix
-                            objectName: "capabilityMatrix"
-                            Layout.fillWidth: true
-                            columns: 6
-                            columnSpacing: Theme.s2
-                            rowSpacing: Theme.s1
-
-                            readonly property var heads: [qsTr("Capability"), qsTr("HTTP(S) grab server"), qsTr("S3"), qsTr("FTP"), qsTr("FTPS"), qsTr("SFTP")]
-                            readonly property var rows: [
-                                [qsTr("In this version"), qsTr("Live"), qsTr("Coming later"), qsTr("Coming later"), qsTr("Coming later"), qsTr("Coming later")],
-                                [qsTr("Sign-in"), qsTr("Access token"), qsTr("Access key and secret"), qsTr("User and password"), qsTr("User and password"), qsTr("Password or key file")],
-                                [qsTr("Encrypted connection"), qsTr("Yes with https, no with http"), qsTr("Yes"), qsTr("No"), qsTr("Yes"), qsTr("Yes")],
-                                [qsTr("Share link"), qsTr("Made by the server"), qsTr("Needs a public address"), qsTr("Needs a public address"), qsTr("Needs a public address"), qsTr("Needs a public address")],
-                                [qsTr("Expiry set in grab"), qsTr("Yes"), qsTr("No, set it on the bucket"), qsTr("No"), qsTr("No"), qsTr("No")],
-                                [qsTr("grab deletes expired files"), qsTr("Never"), qsTr("Never"), qsTr("Never"), qsTr("Never"), qsTr("Never")],
-                                [qsTr("Largest upload"), qsTr("Shown after Test connection"), qsTr("5 GB per file"), qsTr("Set by the server"), qsTr("Set by the server"), qsTr("Set by the server")],
-                                [qsTr("Folders"), qsTr("One archive (ZIP or tar.zst)"), qsTr("One archive"), qsTr("One archive"), qsTr("One archive"), qsTr("One archive")]
-                            ]
-                            readonly property var cells: {
-                                var out = [];
-                                for (var c = 0; c < heads.length; c++)
-                                    out.push({ text: heads[c], head: true, name: heads[c] });
-                                for (var r = 0; r < rows.length; r++) {
-                                    for (var k = 0; k < 6; k++)
-                                        out.push({ text: rows[r][k], head: k === 0,
-                                                   name: k === 0 ? rows[r][0] : heads[k] + ", " + rows[r][0] + ": " + rows[r][k] });
-                                }
-                                return out;
-                            }
-
-                            Repeater {
-                                model: matrix.cells
-
-                                delegate: GText {
-                                    required property var modelData
-                                    Layout.fillWidth: true
-                                    Layout.preferredWidth: 1
-                                    Layout.alignment: Qt.AlignTop
-                                    kind: "caption"
-                                    font.weight: modelData.head ? Font.DemiBold : Font.Normal
-                                    text: modelData.text
-                                    Accessible.name: modelData.name
-                                }
-                            }
-                        }
-                    }
-
-                    GBanner {
-                        objectName: "providerNote"
-                        Layout.fillWidth: true
-                        framed: false
-                        visible: text !== ""
-                        text: root.providerNote
-                    }
                 }
 
                 // ================= Files & archives =================

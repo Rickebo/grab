@@ -1,5 +1,7 @@
 #include "config.h"
 
+#include "remote_upload.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -43,6 +45,15 @@ Config readConfig(QString *error)
         .token = object.value(QStringLiteral("token")).toString(),
         .archiveFormat = object.value(QStringLiteral("archiveFormat")).toString(QStringLiteral("zip")),
         .retentionDays = object.value(QStringLiteral("retentionDays")).toInt(),
+        .provider = object.value(QStringLiteral("provider")).toString(QStringLiteral("http")),
+        .remoteUrl = object.value(QStringLiteral("remoteUrl")).toString(),
+        .shareBaseUrl = object.value(QStringLiteral("shareBaseUrl")).toString(),
+        .username = object.value(QStringLiteral("username")).toString(),
+        .secret = object.value(QStringLiteral("secret")).toString(),
+        .region = object.value(QStringLiteral("region")).toString(QStringLiteral("us-east-1")),
+        .sessionToken = object.value(QStringLiteral("sessionToken")).toString(),
+        .privateKey = object.value(QStringLiteral("privateKey")).toString(),
+        .knownHosts = object.value(QStringLiteral("knownHosts")).toString(),
     };
 }
 
@@ -50,6 +61,7 @@ Config withEnvironmentOverrides(Config config)
 {
     if (qEnvironmentVariableIsSet("GRAB_SERVER_URL")) {
         config.serverUrl = qEnvironmentVariable("GRAB_SERVER_URL");
+        config.provider = QStringLiteral("http");
     }
     if (qEnvironmentVariableIsSet("GRAB_TOKEN")) {
         config.token = qEnvironmentVariable("GRAB_TOKEN");
@@ -87,6 +99,15 @@ bool saveConfig(const Config &config, QString *error)
         { QStringLiteral("token"), config.token.trimmed() },
         { QStringLiteral("archiveFormat"), config.archiveFormat },
         { QStringLiteral("retentionDays"), config.retentionDays },
+        { QStringLiteral("provider"), config.provider },
+        { QStringLiteral("remoteUrl"), config.remoteUrl },
+        { QStringLiteral("shareBaseUrl"), config.shareBaseUrl },
+        { QStringLiteral("username"), config.username },
+        { QStringLiteral("secret"), config.secret },
+        { QStringLiteral("region"), config.region },
+        { QStringLiteral("sessionToken"), config.sessionToken },
+        { QStringLiteral("privateKey"), config.privateKey },
+        { QStringLiteral("knownHosts"), config.knownHosts },
     };
     return savePrivateJson(configPath(), data, error);
 }
@@ -125,6 +146,15 @@ bool supportsBrowserLogin(const QUrl &url)
 
 QString validateConfig(const Config &config)
 {
+    if (config.archiveFormat != QStringLiteral("zip") && config.archiveFormat != QStringLiteral("tar.zst")) {
+        return QStringLiteral("Choose ZIP or TAR.ZST for directory uploads.");
+    }
+    if (config.retentionDays < 0) {
+        return QStringLiteral("Retention must be a positive number of days or the server default.");
+    }
+    if (!config.usesGrabServer()) {
+        return validateRemoteDestination(config);
+    }
     if (serverBaseUrl(config.serverUrl).isEmpty()) {
         return QStringLiteral("Enter an HTTP or HTTPS server URL.");
     }
@@ -134,12 +164,6 @@ QString validateConfig(const Config &config)
     }
     if (token.isEmpty() && !supportsBrowserLogin(serverBaseUrl(config.serverUrl))) {
         return QStringLiteral("Use HTTPS for browser sign-in, or enter an upload token.");
-    }
-    if (config.archiveFormat != QStringLiteral("zip") && config.archiveFormat != QStringLiteral("tar.zst")) {
-        return QStringLiteral("Choose ZIP or TAR.ZST for directory uploads.");
-    }
-    if (config.retentionDays < 0) {
-        return QStringLiteral("Retention must be a positive number of days or the server default.");
     }
     return {};
 }

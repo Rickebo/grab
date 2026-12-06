@@ -186,7 +186,7 @@ Item {
             fixture.resetRecording();
             click(child("saveButton"));
             compare(fixture.saveCount, 1);
-            compare(fixture.saved, { serverUrl: "https://other.lan", token: "another-fake-token-123", archiveFormat: "tar.zst", retentionDays: 7 });
+            compare(fixture.saved, { serverUrl: "https://other.lan", token: "another-fake-token-123", archiveFormat: "tar.zst", retentionDays: 7, provider: "http", remote: ({}) });
             verify(!win.dirty);
         }
 
@@ -422,7 +422,7 @@ Item {
             compare(spin.contentItem.text, "Server default");
             compare(child("retentionSentence").text, "New uploads follow the server default.");
             verify(child("chip0").checked);
-            verify(child("neverDeletes").text.indexOf("grab never deletes files on the server") === 0);
+            verify(child("neverDeletes").text.indexOf("Your grab server removes expired uploads.") === 0);
             verify(child("neverDeletes").visible);
 
             click(child("chip7"));
@@ -671,8 +671,8 @@ Item {
 
         function test_tabOrderOnTheUploadPage() {            // A11Y-03
             open(configured());
-            var expected = ["sidebar", "urlField", "tokenField", "revealButton", "pasteButton", "chip0", "retentionSpin",
-                            "moreProvidersButton", "testButton", "revertButton", "saveButton", "sidebar"];
+            var expected = ["sidebar", "destinationOptions", "urlField", "tokenField", "revealButton", "pasteButton", "chip0", "retentionSpin",
+                            "testButton", "revertButton", "saveButton", "sidebar"];
             compare(win.activeFocusItem.objectName, expected[0]);
             var seen = [expected[0]];
             for (var i = 0; i < 40 && seen.length < expected.length; i++) {
@@ -687,30 +687,31 @@ Item {
         }
 
         // ---------------------------------------------------------------- providers and capabilities
-        function test_otherProvidersAreListedAsComingLater() {   // SET-18
+        function test_destinationProviderSettings() {
             open(configured());
-            var more = child("moreProvidersButton");
-            compare(more.text, "More providers: S3, FTP, FTPS, SFTP (coming later)");
-            verify(more.Accessible.description.indexOf("Collapsed") === 0);
-            verify(!child("moreProviders").visible);
-            more.forceActiveFocus();
-            keyClick(Qt.Key_Space);
-            verify(child("moreProviders").visible);
-            verify(more.Accessible.description.indexOf("Expanded") === 0);
-            var names = ["S3", "FTP", "FTPS", "SFTP"];
-            for (var i = 0; i < names.length; i++) {
-                var row = child("provider" + names[i]);
-                verify(row.visible);
-                verify(row.activeFocusOnTab);                // focusable so that the reason can be read
-                verify(row.Accessible.name.indexOf(names[i]) === 0);
-                verify(row.Accessible.name.indexOf("Unavailable") > 0);
-                click(row);                             // opens no form, changes nothing
-            }
-            verify(child("addProfile").Accessible.name.indexOf("Unavailable") > 0);
-            verify(child("capabilityMatrix").visible);
-            compare(child("capabilityMatrix").rows.length, 8);
-            verify(!win.dirty);
-            compare(fixture.writeCount, 0);
+            var destination = child("destinationOptions");
+            compare(destination.count, 5);
+            compare(destination.currentValue, "http");
+            win.chooseProvider("s3");
+            compare(destination.currentValue, "s3");
+            verify(child("directFields").visible);
+            verify(!child("urlField").visible);
+            verify(child("region").visible);
+            verify(!child("knownHosts").visible);
+            verify(child("retentionSpin").visible);
+            verify(!win.valid);
+            win.draftRemote = ({ remoteUrl: "https://s3.example/bucket", shareBaseUrl: "https://cdn.example",
+                                 username: "test", secret: "secret" });
+            verify(win.valid);
+            verify(win.save());
+            compare(fixture.saved.provider, "s3");
+            compare(fixture.saved.remote.remoteUrl, "https://s3.example/bucket");
+            win.chooseProvider("sftp");
+            verify(child("knownHosts").visible);
+            verify(!child("retentionSpin").visible);
+            compare(win.remoteValue("secret"), "");
+            win.chooseProvider("s3");
+            compare(win.remoteValue("secret"), "secret");
         }
 
         function test_capabilityStrip() {                    // SET-17
@@ -771,7 +772,7 @@ Item {
         function test_accessibleNamesAndDescriptions() {     // A11Y-02, A11Y-11, A11Y-12
             open(configured());
             var controls = ["sidebar", "urlField", "tokenField", "revealButton", "pasteButton", "retentionSpin", "chip0",
-                            "chip7", "moreProvidersButton", "testButton", "revertButton", "saveButton", "archiveZip",
+                            "chip7", "destinationOptions", "testButton", "revertButton", "saveButton", "archiveZip",
                             "archiveTarZst", "commandField", "copyCommandButton", "resultDismiss", "guardSaveButton",
                             "guardDiscardButton", "guardCancelButton"];
             for (var i = 0; i < controls.length; i++)
