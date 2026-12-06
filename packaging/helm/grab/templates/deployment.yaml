@@ -33,6 +33,10 @@ spec:
         runAsGroup: 65532
         fsGroup: 65532
         fsGroupChangePolicy: OnRootMismatch
+        {{- with .Values.supplementalGroups }}
+        supplementalGroups:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -93,6 +97,10 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+            {{- with .Values.storage.objectsClaim }}
+            - name: objects
+              mountPath: /data/objects
+            {{- end }}
             {{- if and .Values.oidc.issuer .Values.oidc.caConfigMap }}
             - name: oidc-ca
               mountPath: /etc/grab/oidc-ca
@@ -102,6 +110,11 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: {{ .Release.Name }}-data
+        {{- with .Values.storage.objectsClaim }}
+        - name: objects
+          persistentVolumeClaim:
+            claimName: {{ . | quote }}
+        {{- end }}
         {{- if and .Values.oidc.issuer .Values.oidc.caConfigMap }}
         - name: oidc-ca
           configMap:

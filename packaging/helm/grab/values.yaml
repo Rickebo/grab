@@ -24,6 +24,9 @@ upload:
 storage:
   size: 5Gi
   className: ""
+  objectsClaim: ""
+
+supplementalGroups: []
 
 resources:
   requests:
