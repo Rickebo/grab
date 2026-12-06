@@ -120,16 +120,9 @@ jobs:
           name: grab-desktop-linux
           path: dist/*.tar.gz
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux'
-        with:
-          name: grab-cli-linux
-          path: ${{ matrix.grab }}
-          if-no-files-found: error
 
   packaging:
     name: Server packaging
-    needs: desktop
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -144,10 +137,6 @@ jobs:
         run: go install sigs.k8s.io/kind@v0.30.0
       - name: Test Helm install, authenticated upload and persistence across pod replacement
         run: python3 tests/kubernetes_smoke.py --chart packaging/helm/grab --image grab-test:ci --load
-      - uses: actions/download-artifact@v4
-        with:
-          name: grab-cli-linux
-          path: cli-under-test
       - uses: jurplel/install-qt-action@v4
         with:
           version: "6.10.3"
@@ -155,11 +144,17 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.14'
+      - name: Build the CLI for the Authentik test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libarchive-dev libcurl4-openssl-dev libpipewire-0.3-dev libgl1-mesa-dev libxkbcommon-dev
+          cmake -S . -B cli-under-test -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build cli-under-test --target grab --parallel
       - name: Test Helm with Authentik and the Linux CLI
         run: |
           python3 -m pip install playwright
           python3 -m playwright install --with-deps chromium
-          chmod +x cli-under-test/grab
           python3 tests/kubernetes_smoke.py --chart packaging/helm/grab --image grab-test:ci --load --grab cli-under-test/grab
 
   kde-wayland:
@@ -175,13 +170,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            kwin-wayland kwin-common breeze dolphin kde-spectacle tesseract-ocr xdg-desktop-portal xdg-desktop-portal-kde \
+            kwin-wayland kwin-common plasma-workspace breeze dolphin kde-spectacle tesseract-ocr xdg-desktop-portal xdg-desktop-portal-kde \
             dbus-daemon libglib2.0-bin pipewire wireplumber \
             libgl1-mesa-dri plasma-wayland-protocols libwayland-dev wl-clipboard \
             qt6-base-dev qt6-declarative-dev qt6-wayland libarchive-dev libcurl4-openssl-dev libpipewire-0.3-dev libxkbcommon-dev \
             qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
             qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript \
-            qml6-module-qt5compat-graphicaleffects qml6-module-org-kde-kitemmodels \
+            qml6-module-qt5compat-graphicaleffects qml6-module-org-kde-kitemmodels qml6-module-org-kde-pipewire \
             at-spi2-core gir1.2-atspi-2.0 python3-gi
       - name: Prepare software OpenGL for virtual KWin
         run: |

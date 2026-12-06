@@ -92,17 +92,22 @@ def test_authentik(grab, working, public_url, password):
 
         def submit(selector, value):
             field = page.locator(selector)
-            field.press_sequentially(value)
+            field.click()
+            page.keyboard.insert_text(value)
+            if field.input_value() != value:
+                raise AssertionError("Authentik did not accept the entered form value")
             form = page.locator("form").filter(has=field)
             with page.expect_response(lambda response: response.request.method == "POST"
-                                      and "/api/v3/flows/executor/" in response.url, timeout=10000):
-                form.locator("button[type=submit]").click()
+                                      and "/api/v3/flows/executor/" in response.url, timeout=10000) as submitted:
+                field.press("Enter")
+            if value not in submitted.value.request.post_data_json.values():
+                raise AssertionError("Authentik did not submit the entered form value")
 
         def browse(url):
             page.goto(url, wait_until="domcontentloaded")
             try:
                 submit("input[name=uidField]", "akadmin")
-                submit("input[type=password]", password)
+                submit("ak-stage-password input[type=password]", password)
                 page.wait_for_url("http://127.0.0.1:*/callback?**", timeout=25000)
             except Exception:
                 print(page.locator("body").aria_snapshot().replace(password, "[redacted]"), flush=True)
