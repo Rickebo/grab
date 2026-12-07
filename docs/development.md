@@ -28,6 +28,14 @@ go build ./cmd/grabd
 - The client release jobs test extracted archives on Linux x86-64, macOS
   Apple Silicon and Intel, and Windows x64. They launch the desktop and use
   the packaged CLI to archive and upload a directory.
+- Windows and macOS release tests invoke the installed File Explorer verb or
+  Finder service through the operating system. They check the clipboard, public
+  file contents, and directory ZIP. Where the runner allows desktop capture
+  and input, the packaged desktop snips a known on-screen fixture and the test
+  checks the returned region and full display. Look for screenshots and macOS
+  permission results in the `grab-native-desktop-*` workflow artifacts. Set
+  `GRAB_REQUIRE_NATIVE_DESKTOP=1` on a Mac with the appropriate permissions to
+  require the display scenarios.
 - Linux CI checks direct uploads against RustFS, FTP, FTPS, and OpenSSH SFTP.
 - The KDE Wayland runner tests the installed binaries in a virtual Plasma
   session. It captures regions, the display, and a covered window, checks

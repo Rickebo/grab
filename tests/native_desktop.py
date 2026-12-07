@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+import urllib.error
 import zipfile
 
 from upload_smoke import read_url
@@ -85,8 +86,9 @@ def explorer_action(installation, config):
 
 
 @contextmanager
-def finder_action(installation, desktop, env):
-    from AppKit import NSPerformService, NSPasteboard, NSUpdateDynamicServices, NSWorkspace
+def finder_action(installation, env):
+    from AppKit import NSPerformService, NSPasteboard, NSUpdateDynamicServices, NSWorkspace, NSWorkspaceOpenConfiguration
+    from Foundation import NSDate, NSRunLoop, NSURL
 
     app = installation / "Grab.app"
     lsregister = ("/System/Library/Frameworks/CoreServices.framework/Frameworks/"
@@ -94,12 +96,22 @@ def finder_action(installation, desktop, env):
     subprocess.run([lsregister, "-f", app], check=True, timeout=10)
     try:
         NSUpdateDynamicServices()
-        with running([desktop], env) as process:
-            def app_registered():
-                return any(item.processIdentifier() == process.pid and item.finishedLaunching()
-                           for item in NSWorkspace.sharedWorkspace().runningApplications())
+        launch = NSWorkspaceOpenConfiguration.configuration()
+        launch.setCreatesNewApplicationInstance_(True)
+        launch.setEnvironment_(env)
+        result = []
+        NSWorkspace.sharedWorkspace().openApplicationAtURL_configuration_completionHandler_(
+            NSURL.fileURLWithPath_(str(app)), launch, lambda running, error: result.append((running, error))
+        )
 
-            wait_for("Grab to finish launching", app_registered)
+        def launch_result():
+            NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.1))
+            return result
+
+        [(application, error)] = wait_for("Launch Services to start Grab", launch_result)
+        if error is not None:
+            raise RuntimeError(f"Launch Services could not open Grab: {error}")
+        try:
 
             def invoke(path):
                 board = NSPasteboard.pasteboardWithUniqueName()
@@ -111,6 +123,9 @@ def finder_action(installation, desktop, env):
                     board.releaseGlobally()
 
             yield invoke
+        finally:
+            application.terminate()
+            wait_for("the Finder service host to exit", application.isTerminated)
     finally:
         subprocess.run([lsregister, "-u", app], check=True, timeout=10)
 
@@ -130,35 +145,90 @@ def verify_file_manager(action, workspace, url):
         with zipfile.ZipFile(io.BytesIO(read_url(archive)[0])) as contents:
             assert contents.namelist() == [f"{folder.name}/", f"{folder.name}/{sample.name}"]
             assert contents.read(f"{folder.name}/{sample.name}") == sample.read_bytes()
+    return archive
 
 
 def verify(installation, desktop, fixture, config, url, env, output):
     output.mkdir(parents=True, exist_ok=True)
-    action = finder_action(installation, desktop, env) if MAC else explorer_action(installation, config)
-    verify_file_manager(action, config.parent, url)
+    permissions = mac_permissions(output) if MAC else None
+    action = finder_action(installation, env) if MAC else explorer_action(installation, config)
+    archive = verify_file_manager(action, config.parent, url)
     print(f"{'Finder Services' if MAC else 'File Explorer shell'} uploaded a file and directory", flush=True)
-    verify_screen(desktop, fixture, url, env, output)
+    if not MAC:
+        verify_windows_ui(desktop, env, config, archive, output)
+    if permissions is None or all(permissions.values()):
+        verify_screen(desktop, fixture, url, env, output)
+    else:
+        reason = f"macOS runner lacks screen recording or input access: {permissions}"
+        if os.environ.get("GRAB_REQUIRE_NATIVE_DESKTOP") == "1":
+            raise AssertionError(reason)
+        print(f"::notice::{reason}", flush=True)
+
+
+def mac_permissions(output):
+    from Quartz import CGPreflightPostEventAccess, CGPreflightScreenCaptureAccess
+
+    permissions = {
+        "screenRecording": bool(CGPreflightScreenCaptureAccess()),
+        "postEvents": bool(CGPreflightPostEventAccess()),
+    }
+    (output / "macos-permissions.json").write_text(json.dumps(permissions, indent=2) + "\n")
+    return permissions
+
+
+def verify_windows_ui(desktop, env, config, archive, output):
+    from PIL import ImageChops, ImageStat
+    from pywinauto import Application
+
+    def button(window, title):
+        found = window.descendants(title=title, control_type="Button")
+        return next((control for control in found if control.is_visible() and control.is_enabled()), None)
+
+    def capture(window, label):
+        image = window.capture_as_image().convert("RGB")
+        image.save(output / f"{label}.png")
+        assert image.width >= 420 and image.height >= 320, f"{label} is clipped: {image.size}"
+        assert image.convert("L").entropy() > 0.6, f"{label} did not render visible controls"
+        return image
+
+    with running([desktop], env) as process:
+        app = Application(backend="uia").connect(process=process.pid, timeout=15)
+        history = app.window(title="grab — Uploads").wait("visible", timeout=15).wrapper_object()
+        wait_for("the archive in Uploads", lambda: history.descendants(title="folder with spaces.zip"))
+        capture(history, "uploads")
+        wait_for("the Settings button", lambda: button(history, "Settings")).click_input()
+        settings = app.window(title="grab Settings").wait("visible", timeout=15).wrapper_object()
+        before = capture(settings, "settings-upload")
+        settings.type_keys("^2")
+        archive_choice = wait_for("the TAR.ZST option in Settings", lambda: settings.descendants(title="TAR.ZST"))
+        after = capture(settings, "settings-archives")
+        difference = ImageChops.difference(before, after)
+        assert max(ImageStat.Stat(difference).mean) > 2, "Navigating Settings did not visibly change the page"
+        archive_choice[0].click_input()
+        settings.type_keys("^s")
+        wait_for("the saved archive format", lambda: json.loads(config.read_text()).get("archiveFormat") == "tar.zst")
+        settings.type_keys("{ESC}")
+
+        wait_for("the archive's Delete button", lambda: button(history, "Delete")).click_input()
+        yes = wait_for("the delete confirmation", lambda: button(history, "Yes"))
+        capture(history, "delete-confirmation")
+        yes.click_input()
+
+        def revoked():
+            try:
+                read_url(archive)
+            except urllib.error.HTTPError as error:
+                if error.code == 404:
+                    return True
+                raise
+            return False
+
+        wait_for("the archive's public link to be revoked", revoked)
 
 
 def verify_screen(desktop, fixture, url, env, output):
-    from PIL import Image, ImageChops, ImageGrab, ImageStat
-
-    if MAC:
-        from Quartz import CGPreflightPostEventAccess, CGPreflightScreenCaptureAccess
-
-        permissions = {
-            "screenRecording": bool(CGPreflightScreenCaptureAccess()),
-            "postEvents": bool(CGPreflightPostEventAccess()),
-        }
-        (output / "macos-permissions.json").write_text(json.dumps(permissions, indent=2) + "\n")
-        if not all(permissions.values()):
-            reason = f"macOS runner lacks screen recording or input access: {permissions}"
-            if os.environ.get("GRAB_REQUIRE_NATIVE_DESKTOP") == "1":
-                raise AssertionError(reason)
-            print(f"::notice::{reason}", flush=True)
-            return
-
     import pyautogui as mouse
+    from PIL import Image, ImageChops, ImageGrab, ImageStat
 
     def screenshot():
         return ImageGrab.grab().convert("RGB")
@@ -171,10 +241,11 @@ def verify_screen(desktop, fixture, url, env, output):
     center = (width // 2, height // 2)
     fixture_env = {key: value for key, value in os.environ.items()
                    if not key.startswith(("QT_QPA_", "QT_QUICK_"))}
-    with running([fixture, "Grab capture fixture", "#da257f"], fixture_env):
+    with running([fixture, "Grab capture fixture", "#da257f", "--pattern"], fixture_env):
         wait_for("the colored desktop fixture", lambda: color_distance(screenshot()) < 4)
         source = screenshot()
         source.save(output / "capture-source.png")
+        scale_x, scale_y = source.width / width, source.height / height
         for mode in ("region", "display"):
             previous = clipboard()
             mouse.moveTo(*center)
@@ -195,10 +266,13 @@ def verify_screen(desktop, fixture, url, env, output):
                     uploaded.save(output / f"uploaded-{mode}.png")
                     assert color_distance(uploaded.convert("RGB")) < 4, "The upload did not capture the fixture"
                     if mode == "region":
-                        assert abs(uploaded.width - 160 * source.width / width) <= 4, uploaded.size
-                        assert abs(uploaded.height - 110 * source.height / height) <= 4, uploaded.size
-                        expected = Image.new("RGB", uploaded.size, FIXTURE_COLOR)
-                        difference = ImageChops.difference(uploaded.convert("RGB"), expected)
-                        assert max(ImageStat.Stat(difference).mean) < 4, "The selected crop contains other pixels"
+                        assert abs(uploaded.width - 160 * scale_x) <= 4, uploaded.size
+                        assert abs(uploaded.height - 110 * scale_y) <= 4, uploaded.size
+                        x, y = round((center[0] - 80) * scale_x), round((center[1] - 55) * scale_y)
+                        expected = source.crop((x, y, x + uploaded.width, y + uploaded.height))
+                        diff = ImageChops.difference(uploaded.convert("RGB"), expected)
                     else:
                         assert uploaded.size == source.size, (uploaded.size, source.size)
+                        interior = (source.width // 4, source.height // 4, source.width * 3 // 4, source.height * 3 // 4)
+                        diff = ImageChops.difference(uploaded.convert("RGB").crop(interior), source.crop(interior))
+                    assert max(ImageStat.Stat(diff).mean) < 8, f"The {mode} did not match the fixture pixels"
