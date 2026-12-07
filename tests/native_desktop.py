@@ -180,6 +180,8 @@ def verify_file_manager(action, workspace, url):
 def verify(installation, desktop, fixture, config, url, env, output):
     output.mkdir(parents=True, exist_ok=True)
     permissions = mac_permissions(output) if MAC else None
+    if MAC and os.environ.get("GITHUB_ACTIONS") == "true" and permissions["screenRecording"] and permissions["postEvents"]:
+        dismiss_runner_network_prompt(output)
     failures = []
     try:
         if permissions is None or (permissions["screenRecording"] and permissions["postEvents"]):
@@ -217,6 +219,33 @@ def mac_permissions(output):
     return permissions
 
 
+def dismiss_runner_network_prompt(output):
+    import pyautogui
+    from Foundation import NSData
+    from PIL import ImageGrab
+    from Vision import VNImageRequestHandler, VNRecognizeTextRequest
+
+    screenshot = ImageGrab.grab()
+    with io.BytesIO() as data:
+        screenshot.save(data, format="PNG")
+        png = data.getvalue()
+    request = VNRecognizeTextRequest.alloc().init()
+    handler = VNImageRequestHandler.alloc().initWithData_options_(NSData.dataWithBytes_length_(png, len(png)), {})
+    success, error = handler.performRequests_error_([request], None)
+    assert success, error
+    labels = {}
+    for item in request.results():
+        [candidate] = item.topCandidates_(1)
+        labels[candidate.string().replace("’", "'")] = item.boundingBox()
+    prompt = " ".join(labels)
+    if "Python" in prompt and "find devices" in prompt and "on local networks" in prompt and "Don't Allow" in labels:
+        screenshot.save(output / "runner-local-network-prompt.png")
+        button = labels["Don't Allow"]
+        width, height = pyautogui.size()
+        pyautogui.click((button.origin.x + button.size.width / 2) * width,
+                        (1 - button.origin.y - button.size.height / 2) * height, button="left")
+
+
 def verify_windows_ui(desktop, env, config, archive, output):
     from PIL import ImageChops, ImageStat
     from pywinauto import Application
@@ -234,14 +263,15 @@ def verify_windows_ui(desktop, env, config, archive, output):
 
     with running([desktop], env) as process:
         app = Application(backend="uia").connect(process=process.pid, timeout=15)
-        history = app.window(title="grab — Uploads").wait("visible", timeout=15).wrapper_object()
+        history = app.window(title="grab — Uploads").wait("visible", timeout=15)
         wait_for("the archive in Uploads", lambda: history.descendants(title="folder with spaces.zip"))
         capture(history, "uploads")
         wait_for("the Settings button", lambda: button(history, "Settings")).click_input()
-        settings = app.window(title="grab Settings").wait("visible", timeout=15).wrapper_object()
+        settings = app.window(title="grab Settings").wait("visible", timeout=15)
         before = capture(settings, "settings-upload")
         settings.type_keys("^2", vk_packet=False)
-        archive_choice = wait_for("the TAR.ZST option in Settings", lambda: settings.descendants(title="TAR.ZST"))
+        archive_choice = wait_for("the TAR.ZST option in Settings",
+                                  lambda: settings.descendants(title="TAR.ZST", control_type="RadioButton"))
         after = capture(settings, "settings-archives")
         difference = ImageChops.difference(before, after)
         assert max(ImageStat.Stat(difference).mean) > 2, "Navigating Settings did not visibly change the page"
@@ -280,6 +310,10 @@ def verify_screen(desktop, fixture, url, env, output):
 
     width, height = mouse.size()
     center = (width // 2, height // 2)
+    config = Path(env["GRAB_CONFIG_FILE"])
+    snip_config = config.with_name("snip-fixture.json")
+    settings = json.loads(config.read_text())
+    snip_env = {**env, "GRAB_CONFIG_FILE": str(snip_config)}
     fixture_env = {key: value for key, value in os.environ.items()
                    if not key.startswith(("QT_QPA_", "QT_QUICK_"))}
     with running([fixture, "Grab capture fixture", "#da257f", "--pattern"], fixture_env):
@@ -287,17 +321,26 @@ def verify_screen(desktop, fixture, url, env, output):
         source = screenshot()
         source.save(output / "capture-source.png")
         scale_x, scale_y = source.width / width, source.height / height
+        toolbar = (source.width // 2, round(36 * scale_y))
+        source_toolbar = source.getpixel(toolbar)
+
+        def overlay_visible():
+            pixel = screenshot().getpixel(toolbar)
+            return max(abs(before - after) for before, after in zip(source_toolbar, pixel)) > 30
+
         for mode in ("region", "display"):
+            settings["captureMode"] = mode
+            snip_config.write_text(json.dumps(settings))
             previous = clipboard()
             mouse.moveTo(*center)
-            with running([desktop, "snip"], env):
-                wait_for("the snipping overlay", lambda: color_distance(screenshot()) > 10)
+            with running([desktop, "snip"], snip_env):
+                wait_for("the snipping overlay", overlay_visible)
+                time.sleep(0.25)
                 if mode == "region":
                     mouse.moveTo(center[0] - 80, center[1] - 55)
                     mouse.dragTo(center[0] + 80, center[1] + 55, duration=0.4, button="left")
                 else:
                     mouse.click(*center, button="left")
-                    mouse.press("d")
                 screenshot().save(output / f"snip-{mode}.png")
                 mouse.press("enter")
                 link = new_share(url, previous)
