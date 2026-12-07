@@ -150,6 +150,9 @@ int main(int argc, char **argv)
         for (const auto &window : windows) {
             window->showFullScreen();
         }
+        if (!windows.isEmpty()) {
+            windows.constFirst()->requestActivate();
+        }
     };
 
 #ifdef Q_OS_LINUX

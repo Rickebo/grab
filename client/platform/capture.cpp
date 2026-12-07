@@ -1,5 +1,9 @@
 #include "capture.h"
 
+#ifdef Q_OS_MACOS
+#include <CoreGraphics/CoreGraphics.h>
+#endif
+
 #include <QCursor>
 #include <QGuiApplication>
 #include <QImageReader>
@@ -88,6 +92,12 @@ CaptureRequest::CaptureRequest(QScreen *screen)
 
 void CaptureRequest::start()
 {
+#ifdef Q_OS_MACOS
+    if (!CGPreflightScreenCaptureAccess() && !CGRequestScreenCaptureAccess()) {
+        emit failed(QStringLiteral("Allow Grab to record the screen in System Settings, then try again."));
+        return;
+    }
+#endif
 #ifdef Q_OS_LINUX
     if (QGuiApplication::platformName() != QStringLiteral("xcb")
         || qEnvironmentVariableIsSet("WAYLAND_DISPLAY")) {

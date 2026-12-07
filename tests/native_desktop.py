@@ -105,31 +105,6 @@ def pump_macos_events():
 
 
 @contextmanager
-def run_macos_app(app, arguments, env):
-    from AppKit import NSWorkspace, NSWorkspaceOpenConfiguration
-    from Foundation import NSURL
-
-    launch = NSWorkspaceOpenConfiguration.configuration()
-    launch.setActivates_(True)
-    launch.setCreatesNewApplicationInstance_(True)
-    launch.setArguments_(arguments)
-    launch.setEnvironment_(env)
-    result = []
-    NSWorkspace.sharedWorkspace().openApplicationAtURL_configuration_completionHandler_(
-        NSURL.fileURLWithPath_(str(app)), launch, lambda running, error: result.append((running, error))
-    )
-    [(application, error)] = wait_for("Launch Services to start Grab", lambda: pump_macos_events() or result)
-    if error is not None:
-        raise RuntimeError(f"Launch Services could not open Grab: {error}")
-    try:
-        yield application
-    finally:
-        if not application.isTerminated():
-            application.forceTerminate()
-            wait_for("Grab to exit", lambda: pump_macos_events() or application.isTerminated())
-
-
-@contextmanager
 def finder_action(installation, output):
     from AppKit import NSApplicationActivateAllWindows, NSRunningApplication, NSWorkspace
     from HIServices import AXUIElementCopyAttributeValue, AXUIElementCreateApplication, AXUIElementPerformAction
@@ -339,6 +314,33 @@ def verify_windows_ui(desktop, env, config, archive, output):
         wait_for("the archive's public link to be revoked", revoked)
 
 
+def mac_snip_input(pid, center, mode):
+    import Quartz
+
+    source = Quartz.CGEventSourceCreate(Quartz.kCGEventSourceStateCombinedSessionState)
+
+    def mouse_event(event_type, x, y):
+        event = Quartz.CGEventCreateMouseEvent(source, event_type, (x, y), Quartz.kCGMouseButtonLeft)
+        Quartz.CGEventSetIntegerValueField(event, Quartz.kCGMouseEventClickState, 1)
+        Quartz.CGEventPostToPid(pid, event)
+        time.sleep(0.06)
+
+    if mode == "region":
+        x, y = center[0] - 80, center[1] - 55
+        mouse_event(Quartz.kCGEventMouseMoved, x, y)
+        mouse_event(Quartz.kCGEventLeftMouseDown, x, y)
+        for step in range(1, 6):
+            mouse_event(Quartz.kCGEventLeftMouseDragged, x + 32 * step, y + 22 * step)
+        mouse_event(Quartz.kCGEventLeftMouseUp, x + 160, y + 110)
+
+    def confirm():
+        for pressed in (True, False):
+            return_key = 36  # The Apple virtual key code for Return.
+            Quartz.CGEventPostToPid(pid, Quartz.CGEventCreateKeyboardEvent(source, return_key, pressed))
+
+    return confirm
+
+
 def verify_screen(desktop, fixture, url, env, output):
     import pyautogui as mouse
     from PIL import Image, ImageChops, ImageGrab, ImageStat
@@ -375,17 +377,19 @@ def verify_screen(desktop, fixture, url, env, output):
             snip_config.write_text(json.dumps(settings))
             previous = clipboard()
             mouse.moveTo(*center)
-            launch = (run_macos_app(desktop.parents[2], ["snip"], snip_env)
-                      if MAC else running([desktop, "snip"], snip_env))
-            with launch:
+            with running([desktop, "snip"], snip_env) as process:
                 wait_for("the snipping overlay", overlay_visible)
                 time.sleep(0.25)
-                mouse.click(*center, button="left")
-                if mode == "region":
-                    mouse.moveTo(center[0] - 80, center[1] - 55)
-                    mouse.dragTo(center[0] + 80, center[1] + 55, duration=0.4, button="left")
+                if MAC:
+                    confirm = mac_snip_input(process.pid, center, mode)
+                else:
+                    mouse.click(*center, button="left")
+                    if mode == "region":
+                        mouse.moveTo(center[0] - 80, center[1] - 55)
+                        mouse.dragTo(center[0] + 80, center[1] + 55, duration=0.4, button="left")
+                    confirm = lambda: mouse.press("enter")
                 screenshot().save(output / f"snip-{mode}.png")
-                mouse.press("enter")
+                confirm()
                 link = new_share(url, previous)
                 payload, headers = read_url(link)
                 assert headers.get_content_type() == "image/png"
