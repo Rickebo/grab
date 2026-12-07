@@ -97,13 +97,14 @@ returns the matching public URL.
   <kbd>Print Screen</kbd> to **grab → Capture with Grab**. Remove the same key
   from **Spectacle → Launch Spectacle** if it already uses it. You can also
   bind the `grab snip` command or choose another key.
-- **Windows** — Run the following in PowerShell from the extracted release
-  folder. This starts the listener and adds it to your sign-in startup. If
-  Snipping Tool opens on <kbd>Print Screen</kbd>, turn off **Use the Print
-  screen key to open screen capture** under **Settings → Accessibility → Keyboard**.
-  Run the script with `-Remove` to remove the shortcut.
+- **Windows** — Turn off **Use the Print screen key to open screen capture**
+  under **Settings → Accessibility → Keyboard** to release <kbd>Print Screen</kbd>.
+  Run the following in PowerShell from the extracted Grab release folder.
+  This starts the listener and adds it to your sign-in startup. Run the script
+  with `-Remove` to remove the shortcut.
 
   ```powershell
+  Unblock-File .\shortcut.ps1
   powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\shortcut.ps1
   ```
 

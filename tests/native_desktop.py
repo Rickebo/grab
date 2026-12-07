@@ -223,6 +223,47 @@ def verify_shortcut_installation(installation, desktop):
             powershell("-File", installer, "-Remove")
 
 
+def prepare_windows_shortcut(output):
+    import winreg
+    from PIL import ImageGrab
+    from pywinauto import Desktop
+    from pywinauto.uia_defines import NoPatternInterfaceError
+
+    def snipping_tool_disabled():
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Control Panel\Keyboard") as key:
+            try:
+                return winreg.QueryValueEx(key, "PrintScreenKeyForSnippingEnabled")[0] == 0
+            except FileNotFoundError:
+                return False
+
+    if snipping_tool_disabled():
+        return
+
+    os.startfile("ms-settings:easeofaccess-keyboard")
+    settings = Desktop(backend="uia").window(title="Settings").wait("visible", timeout=20)
+
+    def print_screen_toggle():
+        for control in settings.descendants():
+            if "print screen" not in control.window_text().lower():
+                continue
+            try:
+                return control.iface_toggle
+            except NoPatternInterfaceError:
+                continue
+        return None
+
+    try:
+        toggle = wait_for("the Print Screen toggle in Accessibility settings", print_screen_toggle)
+        if toggle.CurrentToggleState:
+            toggle.Toggle()
+        wait_for("Windows to release the Print Screen shortcut", snipping_tool_disabled)
+    except Exception:
+        ImageGrab.grab().save(output / "windows-keyboard-settings-error.png")
+        raise
+    finally:
+        settings.close()
+
+
 def verify(installation, desktop, fixture, config, url, env, output):
     output.mkdir(parents=True, exist_ok=True)
     permissions = mac_permissions(output) if MAC else None
@@ -235,6 +276,8 @@ def verify(installation, desktop, fixture, config, url, env, output):
         failures.append(error)
     try:
         if permissions is None or (permissions["screenRecording"] and permissions["postEvents"]):
+            if not MAC and os.environ.get("GITHUB_ACTIONS") == "true":
+                prepare_windows_shortcut(output)
             verify_screen(desktop, fixture, url, env, output)
         else:
             reason = f"macOS runner lacks screen recording or input access: {permissions}"
