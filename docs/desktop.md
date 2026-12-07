@@ -10,8 +10,38 @@ plugin), libarchive, libcurl, and PipeWire. For clipboard links, install
 when available.
 
 Run `./bin/grab settings` from the extracted directory. Add its `bin` directory to
-your PATH to run `grab` from anywhere. The macOS and Windows clients can be
-[built from source](development.md#build-from-source).
+your PATH to run `grab` from anywhere.
+
+## Install on macOS
+
+The release requires macOS 15 or newer.
+Download and extract the [macOS ZIP](https://github.com/Rickebo/grab/releases/latest).
+Choose `macos-arm64` for Apple Silicon or `macos-x86_64` for Intel. Move
+`Grab.app` to **Applications**, open it, and select **Settings**.
+The app is ad-hoc signed. If Gatekeeper blocks the first launch, use
+**Open Anyway** under **System Settings → Privacy & Security**.
+
+For screenshots and file uploads, use the bundled CLI from Terminal.
+
+```sh
+/Applications/Grab.app/Contents/MacOS/grab snip
+/Applications/Grab.app/Contents/MacOS/grab upload path/to/file
+```
+
+Allow Grab to record the screen under **System Settings → Privacy & Security**
+when macOS prompts on the first capture.
+
+## Install on Windows
+
+Download and extract the [Windows x64 ZIP](https://github.com/Rickebo/grab/releases/latest).
+Open `bin\grab-desktop.exe` and select **Settings**. Keep the extracted
+files together so the executables can load their bundled libraries.
+From PowerShell in the extracted folder, use `grab.exe` for screenshots and uploads.
+
+```powershell
+.\bin\grab.exe snip
+.\bin\grab.exe upload path\to\file
+```
 
 ## Connect to a destination
 

@@ -13,6 +13,10 @@ find_package(LibArchive REQUIRED)
 find_package(CURL 7.75 REQUIRED)
 
 qt_standard_project_setup(REQUIRES 6.8)
+if(APPLE)
+    # Keep Qt's framework locations available in the staging bundle for macdeployqt.
+    set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
+endif()
 
 add_library(grab-core STATIC
     client/core/archive.cpp
@@ -28,8 +32,6 @@ target_link_libraries(grab-core PUBLIC Qt6::Core Qt6::Network PRIVATE LibArchive
 add_executable(grab client/cli/main.cpp)
 target_link_libraries(grab PRIVATE grab-core)
 target_compile_definitions(grab PRIVATE GRAB_VERSION="${PROJECT_VERSION}")
-install(TARGETS grab RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     install(FILES packaging/linux/grab.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
     install(FILES packaging/linux/grab-upload.desktop
@@ -51,8 +53,13 @@ endif()
 add_library(grab-controllers STATIC client/desktop/controllers.cpp client/desktop/history.cpp)
 target_include_directories(grab-controllers PUBLIC client/desktop)
 target_link_libraries(grab-controllers PUBLIC grab-core Qt6::Gui)
-qt_add_executable(grab-desktop client/desktop/main.cpp)
+qt_add_executable(grab-desktop WIN32 MACOSX_BUNDLE client/desktop/main.cpp)
 target_link_libraries(grab-desktop PRIVATE grab-controllers grab-capture Qt6::Qml Qt6::Quick Qt6::QuickControls2)
+set_target_properties(grab-desktop PROPERTIES
+    MACOSX_BUNDLE_BUNDLE_NAME Grab
+    MACOSX_BUNDLE_GUI_IDENTIFIER com.rickebo.grab
+    MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+    MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}")
 file(GLOB_RECURSE grab_qml_support CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
     client/qml/components/*.qml client/qml/logic/*.js)
 set(grab_qml_files client/qml/SettingsWindow.qml client/qml/HistoryWindow.qml client/qml/SnipWindow.qml ${grab_qml_support})
@@ -65,7 +72,17 @@ foreach(qml_file IN LISTS grab_qml_files)
 endforeach()
 set(QT_QML_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/qml")
 qt_add_qml_module(grab-desktop URI Grab QML_FILES ${grab_qml_files})
-install(TARGETS grab-desktop RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(TARGETS grab-desktop
+    BUNDLE DESTINATION .
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+if(APPLE)
+    install(TARGETS grab RUNTIME DESTINATION grab-desktop.app/Contents/MacOS)
+else()
+    install(TARGETS grab RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
+if(MSVC)
+    include(InstallRequiredSystemLibraries)
+endif()
 
 if(BUILD_TESTING)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

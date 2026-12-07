@@ -52,8 +52,15 @@ jobs:
           fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
-          name: grab-desktop-linux
+          pattern: grab-client-*
           path: dist
+          merge-multiple: true
+      - name: Check client packages
+        run: |
+          test -s "dist/grab-$VERSION-linux-x86_64.tar.gz"
+          for target in macos-arm64 macos-x86_64 windows-x86_64; do
+            test -s "dist/grab-$VERSION-$target.zip"
+          done
       - uses: taiki-e/install-action@v2
         with:
           tool: git-cliff@2.14.2
@@ -113,4 +120,4 @@ jobs:
         run: |
           git-cliff --unreleased --tag "v$VERSION" --output release-notes.md
           gh release create "v$VERSION" --target "$GITHUB_SHA" \
-            --title "grab $VERSION" --notes-file release-notes.md dist/*.tar.gz
+            --title "grab $VERSION" --notes-file release-notes.md dist/*.tar.gz dist/*.zip

@@ -28,8 +28,12 @@ namespace {
 
 int openDesktop(const QString &command)
 {
-    const QString executable = QStandardPaths::findExecutable(QStringLiteral("grab-desktop"),
-        { QCoreApplication::applicationDirPath() });
+    const auto directory = QCoreApplication::applicationDirPath();
+    QStringList locations{directory};
+#ifdef Q_OS_MACOS
+    locations.append(QDir(directory).filePath(QStringLiteral("grab-desktop.app/Contents/MacOS")));
+#endif
+    const auto executable = QStandardPaths::findExecutable(QStringLiteral("grab-desktop"), locations);
     if (executable.isEmpty()) {
         QTextStream(stderr) << QStringLiteral("grab: the desktop app was not found.\n");
         return 1;
