@@ -53,10 +53,11 @@ def verify_gui(command, env):
 def verify_sftp(grab, config, sample, env):
     known_hosts = config.with_name("known_hosts")
     known_hosts.touch()
-    with socket.socket() as closed_endpoint:
-        # Reserve a port without listening so the package gets a connection refusal.
-        closed_endpoint.bind(("127.0.0.1", 0))
-        port = closed_endpoint.getsockname()[1]
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(8)
+        port = listener.getsockname()[1]
         config.write_text(json.dumps({
             "provider": "sftp",
             "remoteUrl": f"sftp://127.0.0.1:{port}/",
@@ -64,8 +65,16 @@ def verify_sftp(grab, config, sample, env):
             "username": "fixture",
             "knownHosts": str(known_hosts),
         }))
-        result = subprocess.run([grab, "upload", sample], env=env, capture_output=True, text=True, timeout=15)
-        assert result.returncode != 0 and "connect to server" in result.stderr, result.stderr
+        with subprocess.Popen([grab, "upload", sample], env=env, stderr=subprocess.PIPE) as client:
+            try:
+                # TCP acceptance proves the packaged libcurl recognized SFTP and attempted a connection.
+                connection, _ = listener.accept()
+                connection.close()
+                client.communicate(timeout=10)
+                assert client.returncode != 0, "SFTP succeeded without an SSH handshake"
+            finally:
+                if client.poll() is None:
+                    client.kill()
 
 
 def verify(archive, released_version, grabd):
@@ -90,7 +99,7 @@ def verify(archive, released_version, grabd):
             binaries = extracted / "bin"
 
         env = {key: value for key, value in os.environ.items()
-               if not key.startswith(("QT_", "QML", "DYLD_", "GRAB_"))}
+               if not key.startswith(("QT_", "QML", "DYLD_", "GRAB_")) and not key.lower().endswith("_proxy")}
         if sys.platform == "win32":
             env["PATH"] = str(Path(os.environ["SystemRoot"]) / "System32")
         elif sys.platform == "darwin":
