@@ -31,6 +31,11 @@ For screenshots and file uploads, use the bundled CLI from Terminal.
 Allow Grab to record the screen under **System Settings → Privacy & Security**
 when macOS prompts on the first capture.
 
+In Finder, right-click a file or folder and choose **Services → Upload and Copy
+Link with Grab**. If the action is disabled, enable it under **System Settings →
+Keyboard → Keyboard Shortcuts → Services**. Grab uses the destination and archive
+format chosen in **Settings**.
+
 ## Install on Windows
 
 Download and extract the [Windows x64 ZIP](https://github.com/Rickebo/grab/releases/latest).
@@ -42,6 +47,16 @@ From PowerShell in the extracted folder, use `grab.exe` for screenshots and uplo
 .\bin\grab.exe snip
 .\bin\grab.exe upload path\to\file
 ```
+
+To add **Upload and copy link with Grab** to File Explorer, run the bundled
+script from PowerShell in the extracted folder.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\explorer-menu.ps1
+```
+
+On Windows 11 the action is under **Show more options**. Run the script again if
+you move Grab. Pass `-Remove` to remove the action from your account.
 
 ## Connect to a destination
 

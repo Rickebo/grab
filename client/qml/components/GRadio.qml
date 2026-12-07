@@ -19,6 +19,7 @@ RadioButton {
 
     Accessible.name: text
     Accessible.description: description
+    Accessible.onToggleAction: control.click()
 
     indicator: Rectangle {
         x: control.leftPadding

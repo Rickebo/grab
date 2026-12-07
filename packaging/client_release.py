@@ -59,6 +59,7 @@ def package(platform, version, build, dist):
             app.rename(stage / "Grab.app")
             subprocess.run(["ditto", "-c", "-k", "--sequesterRsrc", stage, archive], check=True)
         else:
+            shutil.copy2(ROOT / "packaging/windows/explorer-menu.ps1", stage)
             binaries = stage / "bin"
             # vcpkg deploys the libarchive and libcurl DLLs beside the build executables.
             for path in (build / "Release").glob("*.dll"):

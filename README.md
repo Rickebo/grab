@@ -9,7 +9,7 @@ Grab uploads screenshots, files, and folders to your own server and gives you a 
 ## What you can share
 
 - **Screenshots.** Drag a region on a connected display or capture a whole display. On KDE Wayland, you can also pick a window even when another window covers it.
-- **Files and folders.** Upload from Dolphin or the command line. Grab packs folders into a ZIP or TAR.ZST archive before uploading.
+- **Files and folders.** Upload from Finder, File Explorer, Dolphin, or the command line. Grab packs folders into a ZIP or TAR.ZST archive before uploading.
 - **Links from your own storage.** Use the Grab server, S3, FTP, FTPS, or SFTP. The Grab server can delete uploads automatically after a retention period you choose.
 - **Share management.** Open Grab to browse, copy, or delete your active shares on a Grab server and change your settings.
 

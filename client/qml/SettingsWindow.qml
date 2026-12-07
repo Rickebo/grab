@@ -1238,7 +1238,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         text: qsTr("ZIP")
                         badge: qsTr("Default")
-                        description: qsTr("Easier to open across platforms.") + " " + archiveScope.text
+                        description: qsTr("Easier to open across platforms.")
                         checked: root.draftArchive === "zip"
                         onToggled: if (checked) root.draftArchive = "zip"
                     }
@@ -1248,7 +1248,7 @@ ApplicationWindow {
                         objectName: "archiveTarZst"
                         Layout.fillWidth: true
                         text: qsTr("TAR.ZST")
-                        description: qsTr("A compressed archive commonly supported on Linux.") + " " + archiveScope.text
+                        description: qsTr("A compressed archive commonly supported on Linux.")
                         checked: root.draftArchive === "tar.zst"
                         onToggled: if (checked) root.draftArchive = "tar.zst"
                     }
@@ -1312,9 +1312,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         kind: "caption"
                         muted: true
-                        text: root.platformOs === "linux"
-                              ? qsTr("Single files upload as they are. Applies to folders uploaded from the CLI or Dolphin.")
-                              : qsTr("Single files upload as they are. Applies to folders uploaded from the CLI.")
+                        text: qsTr("This format applies to folder uploads from the command line and file manager. Single files upload as they are.")
                     }
                 }
 
@@ -1366,17 +1364,21 @@ ApplicationWindow {
                     }
 
                     CheckBox {
+                        id: doubleClickCheckbox
                         objectName: "prefDoubleClick"
                         text: qsTr("Double-click the selection to upload")
                         checked: root.draftDoubleClick
                         onToggled: root.draftDoubleClick = checked
+                        Accessible.onToggleAction: doubleClickCheckbox.click()
                     }
 
                     CheckBox {
+                        id: magnifierCheckbox
                         objectName: "prefMagnifier"
                         text: qsTr("Show magnifier")
                         checked: root.draftMagnifier
                         onToggled: root.draftMagnifier = checked
+                        Accessible.onToggleAction: magnifierCheckbox.click()
                     }
                 }
 
