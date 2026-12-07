@@ -27,7 +27,12 @@ def verify_bundle(app):
         if magic not in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf"):
             continue
         commands = subprocess.check_output(["otool", "-l", path], text=True)
-        for dependency in re.findall(r"^\s*name (/.*?) \(offset \d+\)$", commands, re.MULTILINE):
+        load_paths = re.findall(
+            r"\bcmd LC_(?:LOAD_(?:WEAK_|UPWARD_)?DYLIB|REEXPORT_DYLIB)\n"
+            r"\s+cmdsize \d+\n\s+name (/.*?) \(offset \d+\)",
+            commands,
+        )
+        for dependency in load_paths:
             assert dependency.startswith(("/usr/lib/", "/System/Library/")), (path, dependency)
 
 
