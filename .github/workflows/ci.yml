@@ -66,6 +66,18 @@ jobs:
       - name: Install macOS dependencies
         if: runner.os == 'macOS'
         run: brew install libarchive curl
+      - name: Prepare the Windows screenshot shortcut test
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          python3 -m pip install pillow pyautogui pywinauto
+          mkdir -p native-desktop
+          PYTHONPATH=tests python3 - <<'PY'
+          from pathlib import Path
+          from native_desktop import prepare_windows_shortcut
+
+          prepare_windows_shortcut(Path("native-desktop"))
+          PY
       - name: Install Windows dependencies
         if: runner.os == 'Windows'
         run: vcpkg install "libarchive[core,zstd]:x64-windows" "curl[ssh]:x64-windows"
@@ -139,11 +151,8 @@ jobs:
           fi
           native_args=()
           if [[ -n "$NATIVE_FIXTURE" ]]; then
-            python3 -m pip install pillow pyautogui
             if [[ "$RUNNER_OS" == 'macOS' ]]; then
-              python3 -m pip install pyobjc-framework-ApplicationServices pyobjc-framework-Cocoa pyobjc-framework-Quartz pyobjc-framework-Vision
-            else
-              python3 -m pip install pywinauto
+              python3 -m pip install pillow pyautogui pyobjc-framework-ApplicationServices pyobjc-framework-Cocoa pyobjc-framework-Quartz pyobjc-framework-Vision
             fi
             native_args=(--window-fixture "$NATIVE_FIXTURE" --native-output native-desktop)
           fi

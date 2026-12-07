@@ -276,8 +276,6 @@ def verify(installation, desktop, fixture, config, url, env, output):
         failures.append(error)
     try:
         if permissions is None or (permissions["screenRecording"] and permissions["postEvents"]):
-            if not MAC and os.environ.get("GITHUB_ACTIONS") == "true":
-                prepare_windows_shortcut(output)
             verify_screen(desktop, fixture, url, env, output)
         else:
             reason = f"macOS runner lacks screen recording or input access: {permissions}"
