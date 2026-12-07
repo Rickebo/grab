@@ -72,6 +72,8 @@ int main(int argc, char **argv)
         if (argc != 4)
             return 2;
         move(atoi(argv[2]), atoi(argv[3]));
+    } else if (strcmp(argv[1], "print-screen") == 0) {
+        key(KEY_SYSRQ);
     } else {
         if (strcmp(argv[1], "display") == 0) {
             key(KEY_D);

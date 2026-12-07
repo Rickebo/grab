@@ -769,10 +769,12 @@ Item {
             verify(child("spectacleNote").visible);
             verify(find("shortcutStep2") !== null);
             win.platformOs = "windows";
-            verify(child("shortcutIntro").text.indexOf("planned for a later release") > 0);
+            verify(child("shortcutIntro").text.indexOf("shortcut.ps1") >= 0);
             verify(!child("spectacleNote").visible);
             tryVerify(function () { return find("shortcutStep0") === null; }, 10000);
             compare(child("commandField").text, "grab snip");
+            win.platformOs = "osx";
+            verify(child("shortcutIntro").text.indexOf("Command+Shift+9") >= 0);
         }
 
         // ---------------------------------------------------------------- accessibility

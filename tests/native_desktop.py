@@ -32,8 +32,8 @@ def wait_for(description, action, timeout=15):
 
 
 @contextmanager
-def running(command, env):
-    with subprocess.Popen(command, env=env) as process:
+def running(command, env, **options):
+    with subprocess.Popen(command, env=env, **options) as process:
         try:
             yield process
         finally:
@@ -199,12 +199,98 @@ def verify_file_manager(action, workspace, url):
     return archive
 
 
+def verify_shortcut_installation(installation, desktop):
+    if MAC:
+        installer = installation / "Grab.app/Contents/Resources/install-shortcut.sh"
+        label = "io.github.rickebo.grab.shortcut"
+        agent = Path.home() / "Library/LaunchAgents" / f"{label}.plist"
+        assert not agent.exists(), f"The test profile already has a Grab shortcut at {agent}"
+        target = f"gui/{os.getuid()}/{label}"
+        try:
+            subprocess.run([installer], check=True, timeout=15)
+
+            def running_at_login():
+                result = subprocess.check_output(["launchctl", "print", target], text=True, timeout=5)
+                return "state = running" in result and str(desktop.with_name("grab-shortcut").resolve()) in result
+
+            wait_for("Grab's macOS login shortcut listener", running_at_login)
+        finally:
+            subprocess.run([installer, "--remove"], check=True, timeout=15)
+        assert not agent.exists()
+    else:
+        import winreg
+
+        def startup_command():
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
+                    return winreg.QueryValueEx(key, "GrabScreenshotShortcut")[0]
+            except FileNotFoundError:
+                return None
+
+        installer = installation / "shortcut.ps1"
+        assert startup_command() is None, "The test profile already has a Grab shortcut"
+        try:
+            powershell("-File", installer)
+            command = startup_command()
+            assert command and command.startswith('"') and command.endswith('"'), command
+            assert Path(command[1:-1]).resolve() == desktop.with_name("grab-shortcut.exe").resolve(), command
+        finally:
+            powershell("-File", installer, "-Remove")
+        assert startup_command() is None
+
+
+def prepare_windows_shortcut(output):
+    import winreg
+    from PIL import ImageGrab
+    from pywinauto import Desktop
+    from pywinauto.uia_defines import NoPatternInterfaceError
+
+    def snipping_tool_disabled():
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Control Panel\Keyboard") as key:
+            try:
+                return winreg.QueryValueEx(key, "PrintScreenKeyForSnippingEnabled")[0] == 0
+            except FileNotFoundError:
+                return False
+
+    if snipping_tool_disabled():
+        return
+
+    os.startfile("ms-settings:easeofaccess-keyboard")
+    settings = Desktop(backend="uia").window(title="Settings").wait("visible", timeout=20)
+
+    def print_screen_toggle():
+        for control in settings.descendants():
+            if "print screen" not in control.window_text().lower():
+                continue
+            try:
+                return control.iface_toggle
+            except NoPatternInterfaceError:
+                continue
+        return None
+
+    try:
+        toggle = wait_for("the Print Screen toggle in Accessibility settings", print_screen_toggle)
+        if toggle.CurrentToggleState:
+            toggle.Toggle()
+        wait_for("Windows to release the Print Screen shortcut", snipping_tool_disabled)
+        print("Windows released Snipping Tool's Print Screen binding", flush=True)
+    except Exception:
+        ImageGrab.grab().save(output / "windows-keyboard-settings-error.png")
+        raise
+    finally:
+        settings.close()
+
+
 def verify(installation, desktop, fixture, config, url, env, output):
     output.mkdir(parents=True, exist_ok=True)
     permissions = mac_permissions(output) if MAC else None
     if MAC and os.environ.get("GITHUB_ACTIONS") == "true" and permissions["screenRecording"] and permissions["postEvents"]:
         dismiss_runner_network_prompt(output)
     failures = []
+    try:
+        verify_shortcut_installation(installation, desktop)
+    except Exception as error:
+        failures.append(error)
     try:
         if permissions is None or (permissions["screenRecording"] and permissions["postEvents"]):
             verify_screen(desktop, fixture, url, env, output)
@@ -426,6 +512,56 @@ def verify_screen(desktop, fixture, url, env, output):
         center = image.getpixel((image.width // 2, image.height // 2))
         return max(abs(actual - expected) for actual, expected in zip(center, FIXTURE_COLOR))
 
+    @contextmanager
+    def snip(mode):
+        if mode != "region":
+            with running([desktop, "snip"], snip_env) as process:
+                yield process.pid
+                assert process.wait(timeout=10) == 0, "Grab did not close normally after copying the link"
+            return
+
+        shortcut = desktop.with_name(f"grab-shortcut{desktop.suffix}")
+        log_path = output / "shortcut.log"
+        with log_path.open("w") as log, running([shortcut], snip_env, stdout=log, stderr=subprocess.STDOUT) as listener:
+            def reported(prefix):
+                lines = log_path.read_text().splitlines()
+                assert listener.poll() is None, f"Screenshot shortcut exited: {lines}"
+                return next((line for line in lines if line.startswith(prefix)), None)
+
+            wait_for("the screenshot shortcut to be registered", lambda: reported("ready"))
+            if MAC:
+                mouse.hotkey("command", "shift", "9")
+            else:
+                mouse.press("printscreen")
+            line = wait_for("the shortcut to launch Grab", lambda: reported("capture "))
+            pid = int(line.split()[1])
+            if MAC:
+                def closed():
+                    state = subprocess.run(["/bin/ps", "-o", "state=", "-p", str(pid)],
+                                           capture_output=True, text=True, timeout=5).stdout.strip()
+                    return not state or state.startswith("Z")
+
+                try:
+                    yield pid
+                    wait_for("Grab to close after copying the link", closed)
+                finally:
+                    if not closed():
+                        os.kill(pid, 15)
+            else:
+                import win32api
+                import win32con
+                import win32event
+
+                handle = win32api.OpenProcess(win32con.SYNCHRONIZE | win32con.PROCESS_TERMINATE, False, pid)
+                try:
+                    yield pid
+                    assert win32event.WaitForSingleObject(handle, 10000) == win32event.WAIT_OBJECT_0
+                finally:
+                    if win32event.WaitForSingleObject(handle, 0) == win32event.WAIT_TIMEOUT:
+                        win32api.TerminateProcess(handle, 1)
+                    handle.Close()
+        print("The installed screenshot shortcut launched Grab and returned a share link", flush=True)
+
     width, height = mouse.size()
     center = (width // 2, height // 2)
     config = Path(env["GRAB_CONFIG_FILE"])
@@ -451,9 +587,9 @@ def verify_screen(desktop, fixture, url, env, output):
             snip_config.write_text(json.dumps(settings))
             previous = clipboard()
             mouse.moveTo(*center)
-            with running([desktop, "snip"], snip_env) as process:
+            with snip(mode) as pid:
                 if MAC:
-                    window = mac_window(process.pid, "grab screenshot selection")
+                    window = mac_window(pid, "grab screenshot selection")
                 else:
                     wait_for("the snipping overlay", overlay_visible)
                 time.sleep(0.25)
@@ -487,8 +623,7 @@ def verify_screen(desktop, fixture, url, env, output):
                         interior = (source.width // 4, source.height // 4, source.width * 3 // 4, source.height * 3 // 4)
                         diff = ImageChops.difference(uploaded.convert("RGB").crop(interior), source.crop(interior))
                     assert max(ImageStat.Stat(diff).mean) < 8, f"The {mode} did not match the fixture pixels"
-                assert process.wait(timeout=10) == 0, "Grab did not close normally after copying the link"
-                print(f"Packaged snip uploaded the correct {mode}", flush=True)
+            print(f"Packaged snip uploaded the correct {mode}", flush=True)
 
         failures = []
         for mode in ("region", "display"):

@@ -6,3 +6,9 @@ Exec=grab history
 Icon=folder-upload
 Categories=Utility;
 Terminal=false
+Actions=Snip;
+
+[Desktop Action Snip]
+Name=Capture with Grab
+Exec=grab snip
+X-KDE-Shortcuts=Print

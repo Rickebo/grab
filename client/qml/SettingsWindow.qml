@@ -1387,21 +1387,21 @@ ApplicationWindow {
                     objectName: "pageShortcut"
                     heading: root.pageTitles[3]
 
-                    readonly property bool kde: root.platformOs === "linux"
-
                     GText {
                         objectName: "shortcutIntro"
                         Layout.fillWidth: true
                         text: root.platformOs === "linux"
-                              ? qsTr("grab does not run in the background, so the key is set in KDE's System Settings. It runs the command below.")
-                              : qsTr("Recording a shortcut inside grab is planned for a later release. Until then, use your system's shortcut tool to run the command below.")
+                              ? qsTr("Choose the Capture with Grab action in KDE's System Settings to assign Print Screen or another key.")
+                              : root.platformOs === "windows"
+                                ? qsTr("Run shortcut.ps1 from the Grab release folder to enable Print Screen. Turn off the Windows screen capture shortcut in Accessibility → Keyboard if Snipping Tool opens.")
+                                : qsTr("Run install-shortcut.sh from Grab.app/Contents/Resources in Terminal to enable Command+Shift+9.")
                     }
 
                     Repeater {
                         model: root.platformOs === "linux" ? [
-                            qsTr("1. Open System Settings, go to Keyboard → Shortcuts, and choose Add New → Command or Script."),
-                            qsTr("2. Paste the command below into the command box and add it."),
-                            qsTr("3. Select the new entry, choose Add custom shortcut, and press the key you want, for example Print Screen.")
+                            qsTr("1. Open System Settings → Keyboard → Shortcuts."),
+                            qsTr("2. Open grab and select Capture with Grab. If grab is missing, add it as an application."),
+                            qsTr("3. Assign Print Screen or another key. You can also bind the command below as a custom shortcut.")
                         ] : []
 
                         delegate: GText {
@@ -1427,7 +1427,7 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             readOnly: true
                             label: qsTr("Command")
-                            help: qsTr("Read-only. Use Copy, then paste it into your system's shortcut settings.")
+                            help: qsTr("Copy the command to run a snip from the terminal.")
                             text: root.shortcutCommand
                         }
 
@@ -1465,12 +1465,6 @@ ApplicationWindow {
                         text: qsTr("grab can't detect whether the shortcut is set.")
                     }
 
-                    PlannedRow {
-                        objectName: "prefRecorder"
-                        title: qsTr("Record a shortcut in grab")
-                        value: root.platformOs === "linux" ? qsTr("On KDE, shortcuts are set in System Settings.")
-                                                           : qsTr("Planned for a later release.")
-                    }
                 }
             }
         }
