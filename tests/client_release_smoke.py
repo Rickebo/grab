@@ -68,7 +68,7 @@ def verify(archive, released_version, grabd):
         env = {key: value for key, value in os.environ.items()
                if not key.startswith(("QT_", "QML", "DYLD_", "GRAB_"))}
         if sys.platform == "win32":
-            env["PATH"] = str(Path(env["SystemRoot"]) / "System32")
+            env["PATH"] = str(Path(os.environ["SystemRoot"]) / "System32")
         elif sys.platform == "darwin":
             env["PATH"] = "/usr/bin:/bin"
         else:
