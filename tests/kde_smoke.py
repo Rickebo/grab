@@ -78,6 +78,7 @@ def shortcut_snip(input_driver, url):
     spectacle = ["4", "org.kde.spectacle.desktop", "_launch", "Spectacle", "Launch Spectacle"]
     grab = ["4", "grab.desktop", "Snip", "grab", "Capture with Grab"]
     # Configure the same handoff as Plasma's shortcut settings on this isolated session.
+    subprocess.run([*bus, "doRegister", "as", *grab], check=True, timeout=5)
     subprocess.run([*bus, "setForeignShortcut", "asai", *spectacle, "0"], check=True, timeout=5)
     assigned = subprocess.check_output([*bus, "setShortcut", "asaiu", *grab, "1", "16777225", "6"],
                                        text=True, timeout=5)

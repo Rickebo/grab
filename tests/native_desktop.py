@@ -208,7 +208,7 @@ def verify_shortcut_installation(installation, desktop):
 
             def running_at_login():
                 result = subprocess.check_output(["launchctl", "print", target], text=True, timeout=5)
-                return "state = running" in result and str(desktop.with_name("grab-shortcut")) in result
+                return "state = running" in result and str(desktop.with_name("grab-shortcut").resolve()) in result
 
             wait_for("Grab's macOS login shortcut listener", running_at_login)
         finally:

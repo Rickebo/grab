@@ -66,7 +66,7 @@ int main(int argc, char **argv)
         EventHotKeyRef key = nullptr;
         EventHandlerRef handler = nullptr;
         const EventTypeSpec pressed{kEventClassKeyboard, kEventHotKeyPressed};
-        const auto target = GetApplicationEventTarget();
+        const auto target = GetEventDispatcherTarget();
         if (InstallEventHandler(target, activate, 1, &pressed, &shortcut, &handler) != noErr
             || RegisterEventHotKey(kVK_ANSI_9, cmdKey | shiftKey, {Signature, HotkeyId},
                                    target, 0, &key) != noErr) {

@@ -34,6 +34,7 @@ target_link_libraries(grab PRIVATE grab-core)
 target_compile_definitions(grab PRIVATE GRAB_VERSION="${PROJECT_VERSION}")
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     install(FILES packaging/linux/grab.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+    install(FILES packaging/linux/grab.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/kglobalaccel)
     install(FILES packaging/linux/grab-upload.desktop
         DESTINATION ${CMAKE_INSTALL_DATADIR}/kio/servicemenus
         PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
