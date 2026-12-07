@@ -20,10 +20,10 @@ test -x "$listener"
 mkdir -p "$directory"
 temp=$(mktemp "$directory/$label.XXXXXX")
 trap 'rm -f "$temp"' EXIT
-plutil -create xml1 -o "$temp"
+plutil -create xml1 - > "$temp"
 plutil -insert Label -string "$label" "$temp"
 plutil -insert RunAtLoad -bool true "$temp"
-plutil -insert ProgramArguments -xml '<array/>' "$temp"
+plutil -insert ProgramArguments -array "$temp"
 plutil -insert ProgramArguments.0 -string "$listener" "$temp"
 launchctl bootout "$domain/$label" 2>/dev/null || true
 mv -f "$temp" "$agent"

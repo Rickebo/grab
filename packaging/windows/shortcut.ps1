@@ -26,6 +26,9 @@ if ($Remove) {
         Remove-ItemProperty -Path $key -Name $name
     }
 } else {
+    if (!(Test-Path -LiteralPath $key)) {
+        New-Item -Path $key | Out-Null
+    }
     Start-Process -FilePath $listener
     Set-ItemProperty -Path $key -Name $name -Value ('"{0}"' -f $listener)
 }
