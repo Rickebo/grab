@@ -73,6 +73,33 @@ def snip(working, input_driver, url, mode, size):
     print(f"KDE Wayland {mode} returned {size[0]}×{size[1]} and copied the share URL", flush=True)
 
 
+def shortcut_snip(input_driver, url):
+    bus = ["busctl", "--user", "call", "org.kde.kglobalaccel", "/kglobalaccel", "org.kde.KGlobalAccel"]
+    spectacle = ["4", "org.kde.spectacle.desktop", "_launch", "Spectacle", "Launch Spectacle"]
+    grab = ["4", "grab.desktop", "Snip", "grab", "Capture with Grab"]
+    # Configure the same handoff as Plasma's shortcut settings on this isolated session.
+    subprocess.run([*bus, "setForeignShortcut", "asai", *spectacle, "0"], check=True, timeout=5)
+    assigned = subprocess.check_output([*bus, "setShortcut", "asaiu", *grab, "1", "16777225", "6"],
+                                       text=True, timeout=5)
+    assert assigned.strip() == "ai 1 16777225", assigned
+    previous = clipboard()
+    subprocess.run([input_driver, "move", "140", "180"], check=True, timeout=3)
+    subprocess.run([input_driver, "print-screen"], check=True, timeout=3)
+
+    def try_upload():
+        link = clipboard()
+        if link != previous and link.startswith(url + "/s/"):
+            return link
+        subprocess.run([input_driver, "region"], check=True, timeout=3)
+        return None
+
+    link = wait_for(try_upload, "Print Screen did not open the Grab snipper and produce a share")
+    data, headers = read_url(link)
+    assert headers["Content-Type"] == "image/png"
+    assert struct.unpack_from(">II", data, 16) == (200, 150)
+    print("KDE Print Screen opened Grab and uploaded a 200×150 region", flush=True)
+
+
 def accessible_named(parent, name):
     if parent.get_name() == name:
         return parent
@@ -217,6 +244,8 @@ def wayland_session(working, input_driver, grabd, window_fixture, displays):
                             env=kwin_env):
                 socket = pathlib.Path(os.environ["XDG_RUNTIME_DIR"]) / os.environ["WAYLAND_DISPLAY"]
                 wait_for(socket.is_socket, "KWin did not create its Wayland socket")
+                if displays == 1:
+                    subprocess.run(["kbuildsycoca6"], check=True, timeout=10)
                 for app_id in ("", "grab", "grab-desktop"):
                     subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.impl.portal.PermissionStore",
                                     "--object-path", "/org/freedesktop/impl/portal/PermissionStore", "--method",
@@ -232,7 +261,7 @@ def wayland_session(working, input_driver, grabd, window_fixture, displays):
                     else:
                         if window_fixture:
                             covered_window(working, input_driver, url, window_fixture)
-                        snip(working, input_driver, url, "region", (200, 150))
+                        shortcut_snip(input_driver, url)
                         snip(working, input_driver, url, "display", (960, 640))
                         dolphin_upload(working, input_driver, url)
     except Exception:

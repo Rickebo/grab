@@ -46,6 +46,7 @@ def package(platform, version, build, dist):
         archive = dist / f"{name}.zip"
         if platform.startswith("macos-"):
             app = stage / "grab-desktop.app"
+            subprocess.run(["codesign", "--force", "--sign", "-", app / "Contents/MacOS/grab-shortcut"], check=True)
             subprocess.run(
                 ["macdeployqt", app, f"-executable={app}/Contents/MacOS/grab",
                  f"-qmldir={ROOT / 'client/qml'}", "-codesign=-"],
@@ -60,6 +61,7 @@ def package(platform, version, build, dist):
             subprocess.run(["ditto", "-c", "-k", "--sequesterRsrc", stage, archive], check=True)
         else:
             shutil.copy2(ROOT / "packaging/windows/explorer-menu.ps1", stage)
+            shutil.copy2(ROOT / "packaging/windows/shortcut.ps1", stage)
             binaries = stage / "bin"
             # vcpkg deploys the libarchive and libcurl DLLs beside the build executables.
             for path in (build / "Release").glob("*.dll"):

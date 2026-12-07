@@ -93,10 +93,27 @@ returns the matching public URL.
 
 ## Set a screenshot shortcut
 
-On KDE Plasma, open **System Settings → Keyboard → Shortcuts** and add a command
-for `grab snip`. Use the full path to `bin/grab` if it is outside your session's
-PATH. Assign <kbd>Print Screen</kbd> or another key. If the key is already assigned
-to Spectacle, change its binding or choose a different key for Grab.
+- **KDE Plasma** — Open **System Settings → Keyboard → Shortcuts** and assign
+  <kbd>Print Screen</kbd> to **grab → Capture with Grab**. Remove the same key
+  from **Spectacle → Launch Spectacle** if it already uses it. You can also
+  bind the `grab snip` command or choose another key.
+- **Windows** — Run the following in PowerShell from the extracted release
+  folder. This starts the listener and adds it to your sign-in startup. If
+  Snipping Tool opens on <kbd>Print Screen</kbd>, turn off **Use the Print
+  screen key to open screen capture** under **Settings → Accessibility → Keyboard**.
+  Run the script with `-Remove` to remove the shortcut.
+
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\shortcut.ps1
+  ```
+
+- **macOS** — Run the following in Terminal after moving Grab to Applications.
+  This enables <kbd>Command</kbd>+<kbd>Shift</kbd>+<kbd>9</kbd> now and at your
+  next sign-in. Pass `--remove` to remove the shortcut.
+
+  ```sh
+  /Applications/Grab.app/Contents/Resources/install-shortcut.sh
+  ```
 
 Choose the starting capture mode in **Settings**. Drag a region within a display
 or choose **Display** on the overlay you want to capture, then press <kbd>Enter</kbd>
