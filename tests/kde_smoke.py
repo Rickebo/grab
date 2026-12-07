@@ -165,17 +165,27 @@ def covered_window(working, input_driver, url, fixture):
         time.sleep(0.7)
         with background([fixture, cover, "#164bcc"], working / "cover.log"):
             time.sleep(0.7)
-            with background(["grab", "window"], working / "window.log") as child:
-                position = wait_for(lambda: screen_text_position(working / "picker.png", target.lower().split()),
-                                    "The KDE picker did not list the covered window")
-                subprocess.run([input_driver, "activate", *position], check=True, timeout=3)
+            log_path = working / "window.log"
+            with background(["grab", "window"], log_path, env={**os.environ, "WAYLAND_DEBUG": "client"}) as child:
+                def choose_target():
+                    if "set_fullscreen" in log_path.read_text():
+                        return True
+                    assert child.poll() is None, "Grab exited during window capture"
+                    position = screen_text_position(working / "picker.png", target.lower().split())
+                    if position:
+                        # The label identifies the card. Click inside the card below its header.
+                        x, y = position
+                        subprocess.run([input_driver, "click", x, str(int(y) + 32)], check=True, timeout=3)
+                    return False
+
+                wait_for(choose_target, "The KDE picker did not open a preview of the covered window")
                 deadline = time.monotonic() + 16
                 while child.poll() is None and time.monotonic() < deadline:
                     time.sleep(0.7)
                     subprocess.run([input_driver, "display"], check=True, timeout=3)
                 assert child.poll() == 0, "Grab did not upload the selected window"
 
-            log = (working / "window.log").read_text()
+            log = log_path.read_text()
             link = next(line for line in log.splitlines() if line.startswith(url + "/s/"))
             data, headers = read_url(link)
             assert headers["Content-Type"] == "image/png"
