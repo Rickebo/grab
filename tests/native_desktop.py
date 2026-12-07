@@ -98,9 +98,40 @@ def explorer_action(installation):
         powershell("-File", installer, "-Remove")
 
 
+def pump_macos_events():
+    from Foundation import NSDate, NSRunLoop
+
+    NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.1))
+
+
+@contextmanager
+def run_macos_app(app, arguments, env):
+    from AppKit import NSWorkspace, NSWorkspaceOpenConfiguration
+    from Foundation import NSURL
+
+    launch = NSWorkspaceOpenConfiguration.configuration()
+    launch.setActivates_(True)
+    launch.setCreatesNewApplicationInstance_(True)
+    launch.setArguments_(arguments)
+    launch.setEnvironment_(env)
+    result = []
+    NSWorkspace.sharedWorkspace().openApplicationAtURL_configuration_completionHandler_(
+        NSURL.fileURLWithPath_(str(app)), launch, lambda running, error: result.append((running, error))
+    )
+    [(application, error)] = wait_for("Launch Services to start Grab", lambda: pump_macos_events() or result)
+    if error is not None:
+        raise RuntimeError(f"Launch Services could not open Grab: {error}")
+    try:
+        yield application
+    finally:
+        if not application.isTerminated():
+            application.forceTerminate()
+            wait_for("Grab to exit", lambda: pump_macos_events() or application.isTerminated())
+
+
 @contextmanager
 def finder_action(installation, output):
-    from AppKit import NSWorkspace
+    from AppKit import NSApplicationActivateAllWindows, NSRunningApplication, NSWorkspace
     from HIServices import AXUIElementCopyAttributeValue, AXUIElementCreateApplication, AXUIElementPerformAction
     from PIL import ImageGrab
 
@@ -123,13 +154,24 @@ def finder_action(installation, output):
         assert status == 0, (attribute(item, "AXTitle"), status)
 
     def invoke(path):
-        subprocess.run(["/usr/bin/open", "-R", path], check=True, timeout=10)
+        workspace = NSWorkspace.sharedWorkspace()
+        if not workspace.selectFile_inFileViewerRootedAtPath_(str(path), str(path.parent)):
+            subprocess.run(["/usr/bin/open", "-R", path], check=True, timeout=10)
+        for finder in NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.finder"):
+            finder.activateWithOptions_(NSApplicationActivateAllWindows)
 
         def active_finder():
-            front = NSWorkspace.sharedWorkspace().frontmostApplication()
+            pump_macos_events()
+            front = workspace.frontmostApplication()
             return front if front and front.bundleIdentifier() == "com.apple.finder" else None
 
-        finder = wait_for("Finder to reveal the selected item", active_finder)
+        try:
+            finder = wait_for("Finder to reveal the selected item", active_finder)
+        except AssertionError:
+            ImageGrab.grab().save(output / "finder-reveal-error.png")
+            front = workspace.frontmostApplication()
+            print(f"Active application after Finder reveal: {front.localizedName() if front else None}", flush=True)
+            raise
         application = AXUIElementCreateApplication(finder.processIdentifier())
         bar = wait_for("Finder's menu bar", lambda: attribute(application, "AXMenuBar"))
         finder_menu = wait_for("the Finder menu", lambda: menu_item(bar, "Finder", depth=1))
@@ -333,14 +375,15 @@ def verify_screen(desktop, fixture, url, env, output):
             snip_config.write_text(json.dumps(settings))
             previous = clipboard()
             mouse.moveTo(*center)
-            with running([desktop, "snip"], snip_env):
+            launch = (run_macos_app(desktop.parents[2], ["snip"], snip_env)
+                      if MAC else running([desktop, "snip"], snip_env))
+            with launch:
                 wait_for("the snipping overlay", overlay_visible)
                 time.sleep(0.25)
+                mouse.click(*center, button="left")
                 if mode == "region":
                     mouse.moveTo(center[0] - 80, center[1] - 55)
                     mouse.dragTo(center[0] + 80, center[1] + 55, duration=0.4, button="left")
-                else:
-                    mouse.click(*center, button="left")
                 screenshot().save(output / f"snip-{mode}.png")
                 mouse.press("enter")
                 link = new_share(url, previous)
