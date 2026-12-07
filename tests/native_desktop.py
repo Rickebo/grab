@@ -8,9 +8,10 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.request
 import zipfile
 
-from upload_smoke import read_url
+from upload_smoke import TEST_TOKEN, read_url
 
 
 MAC = sys.platform == "darwin"
@@ -63,26 +64,37 @@ def new_share(url, previous):
         link = clipboard()
         return link if link.startswith(f"{url}/s/") and link != previous else None
 
-    return wait_for("a new share URL on the system clipboard", check)
+    try:
+        return wait_for("a new share URL on the system clipboard", check)
+    except AssertionError as error:
+        request = urllib.request.Request(f"{url}/api/v1/uploads", headers={"Authorization": f"Bearer {TEST_TOKEN}"})
+        with urllib.request.urlopen(request, timeout=5) as response:
+            uploads = [item["name"] for item in json.load(response)["items"]]
+        raise AssertionError(f"{error}. Server received: {uploads}") from error
 
 
 @contextmanager
-def explorer_action(installation, config):
-    # Explorer runs independently of the test process and reads the default settings file.
-    destination = Path(os.environ["LOCALAPPDATA"]) / "grab/config.json"
+def default_config(config):
+    location = Path.home() / "Library/Preferences" if MAC else Path(os.environ["LOCALAPPDATA"])
+    destination = location / "grab/config.json"
     if destination.exists():
-        raise RuntimeError(f"Native release tests require a clean Windows profile ({destination} exists)")
-    destination.parent.mkdir(exist_ok=True)
+        raise RuntimeError(f"Native release tests require a clean user profile ({destination} exists)")
+    destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_bytes(config.read_bytes())
+    try:
+        yield
+    finally:
+        destination.unlink()
+
+
+@contextmanager
+def explorer_action(installation):
     installer = installation / "explorer-menu.ps1"
     try:
         powershell("-File", installer)
         yield lambda path: powershell("-File", HERE / "explorer_upload.ps1", path)
     finally:
-        try:
-            powershell("-File", installer, "-Remove")
-        finally:
-            destination.unlink()
+        powershell("-File", installer, "-Remove")
 
 
 @contextmanager
@@ -98,34 +110,32 @@ def finder_action(installation, env):
         NSUpdateDynamicServices()
         launch = NSWorkspaceOpenConfiguration.configuration()
         launch.setCreatesNewApplicationInstance_(True)
-        launch.setEnvironment_(env)
+        launch.setArguments_(["history"])
+        launch.setEnvironment_({key: value for key, value in env.items() if not key.startswith("GRAB_")})
         result = []
         NSWorkspace.sharedWorkspace().openApplicationAtURL_configuration_completionHandler_(
             NSURL.fileURLWithPath_(str(app)), launch, lambda running, error: result.append((running, error))
         )
 
-        def launch_result():
+        def pump_events():
             NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.1))
-            return result
 
-        [(application, error)] = wait_for("Launch Services to start Grab", launch_result)
+        [(application, error)] = wait_for("Launch Services to start Grab", lambda: pump_events() or result)
         if error is not None:
             raise RuntimeError(f"Launch Services could not open Grab: {error}")
         try:
-
             def invoke(path):
                 board = NSPasteboard.pasteboardWithUniqueName()
                 try:
-                    board.declareTypes_owner_(["NSFilenamesPboardType"], None)
-                    assert board.setPropertyList_forType_([str(path)], "NSFilenamesPboardType")
+                    assert board.writeObjects_([NSURL.fileURLWithPath_(str(path))])
                     assert NSPerformService(MENU, board), f"macOS did not run the Grab Finder service for {path}"
                 finally:
                     board.releaseGlobally()
 
             yield invoke
         finally:
-            application.terminate()
-            wait_for("the Finder service host to exit", application.isTerminated)
+            application.forceTerminate()
+            wait_for("the Finder service host to exit", lambda: pump_events() or application.isTerminated())
     finally:
         subprocess.run([lsregister, "-u", app], check=True, timeout=10)
 
@@ -151,18 +161,28 @@ def verify_file_manager(action, workspace, url):
 def verify(installation, desktop, fixture, config, url, env, output):
     output.mkdir(parents=True, exist_ok=True)
     permissions = mac_permissions(output) if MAC else None
-    action = finder_action(installation, env) if MAC else explorer_action(installation, config)
-    archive = verify_file_manager(action, config.parent, url)
-    print(f"{'Finder Services' if MAC else 'File Explorer shell'} uploaded a file and directory", flush=True)
-    if not MAC:
-        verify_windows_ui(desktop, env, config, archive, output)
-    if permissions is None or all(permissions.values()):
-        verify_screen(desktop, fixture, url, env, output)
-    else:
-        reason = f"macOS runner lacks screen recording or input access: {permissions}"
-        if os.environ.get("GRAB_REQUIRE_NATIVE_DESKTOP") == "1":
-            raise AssertionError(reason)
-        print(f"::notice::{reason}", flush=True)
+    failures = []
+    action = finder_action(installation, env) if MAC else explorer_action(installation)
+    try:
+        with default_config(config):
+            archive = verify_file_manager(action, config.parent, url)
+        print(f"{'Finder Services' if MAC else 'File Explorer shell'} uploaded a file and directory", flush=True)
+        if not MAC:
+            verify_windows_ui(desktop, env, config, archive, output)
+    except Exception as error:
+        failures.append(error)
+    try:
+        if permissions is None or all(permissions.values()):
+            verify_screen(desktop, fixture, url, env, output)
+        else:
+            reason = f"macOS runner lacks screen recording or input access: {permissions}"
+            if os.environ.get("GRAB_REQUIRE_NATIVE_DESKTOP") == "1":
+                raise AssertionError(reason)
+            print(f"::notice::{reason}", flush=True)
+    except Exception as error:
+        failures.append(error)
+    if failures:
+        raise ExceptionGroup("Native desktop integration failed", failures)
 
 
 def mac_permissions(output):
@@ -199,13 +219,13 @@ def verify_windows_ui(desktop, env, config, archive, output):
         wait_for("the Settings button", lambda: button(history, "Settings")).click_input()
         settings = app.window(title="grab Settings").wait("visible", timeout=15).wrapper_object()
         before = capture(settings, "settings-upload")
-        settings.type_keys("^2")
+        settings.type_keys("^2", vk_packet=False)
         archive_choice = wait_for("the TAR.ZST option in Settings", lambda: settings.descendants(title="TAR.ZST"))
         after = capture(settings, "settings-archives")
         difference = ImageChops.difference(before, after)
         assert max(ImageStat.Stat(difference).mean) > 2, "Navigating Settings did not visibly change the page"
         archive_choice[0].click_input()
-        settings.type_keys("^s")
+        settings.type_keys("^s", vk_packet=False)
         wait_for("the saved archive format", lambda: json.loads(config.read_text()).get("archiveFormat") == "tar.zst")
         settings.type_keys("{ESC}")
 

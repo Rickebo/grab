@@ -3,8 +3,41 @@
 #import <AppKit/AppKit.h>
 
 #include <QCoreApplication>
+#include <QDebug>
 #include <QDir>
 #include <QProcess>
+
+namespace {
+
+void uploadFiles(const QStringList &paths)
+{
+    auto *upload = new QProcess(QCoreApplication::instance());
+    const auto showError = [upload](const QString &message) {
+        qWarning().noquote() << message.trimmed();
+        NSAlert *alert = [[NSAlert alloc] init];
+        alert.messageText = @"Grab upload failed";
+        alert.informativeText = message.trimmed().toNSString();
+        [alert runModal];
+        upload->deleteLater();
+    };
+    QObject::connect(upload, &QProcess::errorOccurred, upload, [upload, showError](QProcess::ProcessError failure) {
+        if (failure == QProcess::FailedToStart) {
+            showError(upload->errorString());
+        }
+    });
+    QObject::connect(upload, &QProcess::finished, upload, [upload, showError](int code, QProcess::ExitStatus status) {
+        if (status != QProcess::NormalExit || code != 0) {
+            const auto output = QString::fromUtf8(upload->readAllStandardError());
+            showError(output.isEmpty() ? upload->errorString() : output);
+        } else {
+            upload->deleteLater();
+        }
+    });
+    upload->start(QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("grab")),
+        QStringList{ QStringLiteral("upload"), QStringLiteral("--") } + paths);
+}
+
+}
 
 @interface GrabFinderService : NSObject
 - (void)uploadSelection:(NSPasteboard *)pasteboard userData:(NSString *)userData error:(NSString **)error;
@@ -32,29 +65,7 @@
         return;
     }
 
-    auto *upload = new QProcess(QCoreApplication::instance());
-    const auto showError = [upload](const QString &message) {
-        NSAlert *alert = [[NSAlert alloc] init];
-        alert.messageText = @"Grab upload failed";
-        alert.informativeText = message.trimmed().toNSString();
-        [alert runModal];
-        upload->deleteLater();
-    };
-    QObject::connect(upload, &QProcess::errorOccurred, upload, [upload, showError](QProcess::ProcessError failure) {
-        if (failure == QProcess::FailedToStart) {
-            showError(upload->errorString());
-        }
-    });
-    QObject::connect(upload, &QProcess::finished, upload, [upload, showError](int code, QProcess::ExitStatus status) {
-        if (status != QProcess::NormalExit || code != 0) {
-            const auto output = QString::fromUtf8(upload->readAllStandardError());
-            showError(output.isEmpty() ? upload->errorString() : output);
-        } else {
-            upload->deleteLater();
-        }
-    });
-    upload->start(QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("grab")),
-        QStringList{ QStringLiteral("upload"), QStringLiteral("--") } + paths);
+    QMetaObject::invokeMethod(QCoreApplication::instance(), [paths] { uploadFiles(paths); }, Qt::QueuedConnection);
 }
 @end
 
