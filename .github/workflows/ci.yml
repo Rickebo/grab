@@ -79,8 +79,10 @@ jobs:
                    "-DVCPKG_TARGET_TRIPLET=x64-windows")
           elif [[ "$RUNNER_OS" == 'macOS' ]]; then
             archive_prefix="$(brew --prefix libarchive)"
+            curl_prefix="$(brew --prefix curl)"
             args+=("-DCMAKE_OSX_ARCHITECTURES=$GRAB_ARCH"
-                   "-DCURL_DIR=$(brew --prefix curl)/lib/cmake/CURL"
+                   "-DCURL_INCLUDE_DIR=$curl_prefix/include"
+                   "-DCURL_LIBRARY=$curl_prefix/lib/libcurl.dylib"
                    "-DLibArchive_INCLUDE_DIR=$archive_prefix/include"
                    "-DLibArchive_LIBRARY=$archive_prefix/lib/libarchive.dylib")
           fi

@@ -14,6 +14,7 @@ your PATH to run `grab` from anywhere.
 
 ## Install on macOS
 
+The release requires macOS 15 or newer.
 Download and extract the [macOS ZIP](https://github.com/Rickebo/grab/releases/latest).
 Choose `macos-arm64` for Apple Silicon or `macos-x86_64` for Intel. Move
 `Grab.app` to **Applications**, open it, and select **Settings**.

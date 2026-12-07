@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import subprocess
 import sys
 import tarfile
@@ -42,6 +43,24 @@ def verify_gui(command, env):
             app.communicate(timeout=10)
         else:
             raise AssertionError(f"{command[0]} exited during startup ({app.returncode}): {output!r}")
+
+
+def verify_sftp(grab, config, sample, env):
+    known_hosts = config.with_name("known_hosts")
+    known_hosts.touch()
+    with socket.socket() as closed_endpoint:
+        # Reserve a port without listening so the package gets a connection refusal.
+        closed_endpoint.bind(("127.0.0.1", 0))
+        port = closed_endpoint.getsockname()[1]
+        config.write_text(json.dumps({
+            "provider": "sftp",
+            "remoteUrl": f"sftp://127.0.0.1:{port}/",
+            "shareBaseUrl": "https://grab.example/",
+            "username": "fixture",
+            "knownHosts": str(known_hosts),
+        }))
+        result = subprocess.run([grab, "upload", sample], env=env, capture_output=True, text=True, timeout=15)
+        assert result.returncode != 0 and "connect to server" in result.stderr, result.stderr
 
 
 def verify(archive, released_version, grabd):
@@ -94,6 +113,7 @@ def verify(archive, released_version, grabd):
                 assert uploaded.read("release-sample/test.txt") == b"packaged grab"
             verify_gui([desktop], env)
             verify_gui([grab, "settings"], env)
+        verify_sftp(grab, config, folder / "test.txt", env)
 
 
 if __name__ == "__main__":
