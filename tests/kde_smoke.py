@@ -196,7 +196,7 @@ def covered_window(working, input_driver, url, fixture):
             print("Captured the covered window and downloaded its published PNG", flush=True)
 
 
-def wayland_session(working, input_driver, grabd, window_fixture):
+def wayland_session(working, input_driver, grabd, window_fixture, displays):
     address = local_address()
     url = f"http://{address}"
     config = pathlib.Path(os.environ["GRAB_CONFIG_FILE"])
@@ -211,7 +211,8 @@ def wayland_session(working, input_driver, grabd, window_fixture):
                 pipewire_socket = pathlib.Path(os.environ["XDG_RUNTIME_DIR"]) / "pipewire-0"
                 wait_for(pipewire_socket.is_socket, "PipeWire did not create its socket")
                 session.enter_context(background(["wireplumber"], working / "wireplumber.log"))
-            with background(["kwin_wayland", "--virtual", "--width", "960", "--height", "640", "--output-count", "2",
+            with background(["kwin_wayland", "--virtual", "--width", "960", "--height", "640",
+                             "--output-count", str(displays),
                              "--socket", os.environ["WAYLAND_DISPLAY"], "--no-lockscreen"], working / "kwin.log",
                             env=kwin_env):
                 socket = pathlib.Path(os.environ["XDG_RUNTIME_DIR"]) / os.environ["WAYLAND_DISPLAY"]
@@ -226,12 +227,14 @@ def wayland_session(working, input_driver, grabd, window_fixture):
                                 "org.freedesktop.DBus.Properties.Get", "org.freedesktop.portal.Screenshot", "version"],
                                check=True, timeout=15)
                 with run_server(grabd, working / "storage", address, url, os.environ):
-                    if window_fixture:
-                        covered_window(working, input_driver, url, window_fixture)
-                    snip(working, input_driver, url, "region", (200, 150))
-                    snip(working, input_driver, url, "second-region", (200, 150))
-                    snip(working, input_driver, url, "display", (960, 640))
-                    dolphin_upload(working, input_driver, url)
+                    if displays == 2:
+                        snip(working, input_driver, url, "second-region", (200, 150))
+                    else:
+                        if window_fixture:
+                            covered_window(working, input_driver, url, window_fixture)
+                        snip(working, input_driver, url, "region", (200, 150))
+                        snip(working, input_driver, url, "display", (960, 640))
+                        dolphin_upload(working, input_driver, url)
     except Exception:
         for log in sorted(working.glob("*.log")):
             print(f"\n{log.name}\n{log.read_text()[-4000:]}", file=sys.stderr)
@@ -239,7 +242,7 @@ def wayland_session(working, input_driver, grabd, window_fixture):
         if picker.exists():
             subprocess.run(["tesseract", picker, "stdout", "--psm", "11"], timeout=5, check=False)
         if diagnostics := os.environ.get("GRAB_KDE_DIAGNOSTICS"):
-            directory = pathlib.Path(diagnostics)
+            directory = pathlib.Path(diagnostics) / f"display-count-{displays}"
             directory.mkdir(parents=True, exist_ok=True)
             for pattern in ("*.png", "*.log"):
                 for artifact in working.glob(pattern):
@@ -247,7 +250,7 @@ def wayland_session(working, input_driver, grabd, window_fixture):
         raise
 
 
-def isolated_session(grabd, install, protocol, window_fixture):
+def isolated_session(grabd, install, protocol, window_fixture, displays):
     with tempfile.TemporaryDirectory(prefix="grab-kde-") as temp:
         working = pathlib.Path(temp)
         env = os.environ.copy()
@@ -276,7 +279,7 @@ def isolated_session(grabd, install, protocol, window_fixture):
             subprocess.run(["wayland-scanner", target, protocol, output], check=True)
         subprocess.run(["cc", pathlib.Path(__file__).with_name("wayland_input.c"), code,
                         "-I", working, "-lwayland-client", "-o", driver], check=True)
-        command = ["dbus-run-session", "--", sys.executable, __file__, "--session", working,
+        command = ["dbus-run-session", "--", sys.executable, __file__, "--session", working, "--displays", str(displays),
                    "--input-driver", driver, "--grabd", grabd]
         if window_fixture:
             command += ["--window-fixture", window_fixture.resolve()]
@@ -290,11 +293,13 @@ if __name__ == "__main__":
     parser.add_argument("--window-fixture", type=pathlib.Path)
     parser.add_argument("--protocol", default="/usr/share/plasma-wayland-protocols/fake-input.xml")
     parser.add_argument("--session", type=pathlib.Path, help=argparse.SUPPRESS)
+    parser.add_argument("--displays", type=int, choices=(1, 2), help=argparse.SUPPRESS)
     parser.add_argument("--input-driver", type=pathlib.Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.session:
-        wayland_session(args.session, args.input_driver, args.grabd, args.window_fixture)
+        wayland_session(args.session, args.input_driver, args.grabd, args.window_fixture, args.displays)
     elif args.install:
-        isolated_session(args.grabd.resolve(), args.install.resolve(), args.protocol, args.window_fixture)
+        isolated_session(args.grabd.resolve(), args.install.resolve(), args.protocol, args.window_fixture, 1)
+        isolated_session(args.grabd.resolve(), args.install.resolve(), args.protocol, None, 2)
     else:
         parser.error("--install is required")
