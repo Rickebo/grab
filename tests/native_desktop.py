@@ -314,29 +314,34 @@ def verify_windows_ui(desktop, env, config, archive, output):
         wait_for("the archive's public link to be revoked", revoked)
 
 
-def mac_snip_input(pid, center, mode):
-    import Quartz
+def mac_snip_window(pid):
+    from HIServices import (AXUIElementCopyAttributeValue, AXUIElementCreateApplication,
+                            AXUIElementPerformAction, AXUIElementSetAttributeValue)
 
-    source = Quartz.CGEventSourceCreate(Quartz.kCGEventSourceStateCombinedSessionState)
+    app = AXUIElementCreateApplication(pid)
 
-    def mouse_event(event_type, x, y):
-        event = Quartz.CGEventCreateMouseEvent(source, event_type, (x, y), Quartz.kCGMouseButtonLeft)
-        Quartz.CGEventSetIntegerValueField(event, Quartz.kCGMouseEventClickState, 1)
-        Quartz.CGEventPostToPid(pid, event)
-        time.sleep(0.06)
+    def attribute(element, name):
+        status, value = AXUIElementCopyAttributeValue(element, name, None)
+        return value if status == 0 else None
 
-    if mode == "region":
-        x, y = center[0] - 80, center[1] - 55
-        mouse_event(Quartz.kCGEventMouseMoved, x, y)
-        mouse_event(Quartz.kCGEventLeftMouseDown, x, y)
-        for step in range(1, 6):
-            mouse_event(Quartz.kCGEventLeftMouseDragged, x + 32 * step, y + 22 * step)
-        mouse_event(Quartz.kCGEventLeftMouseUp, x + 160, y + 110)
+    def find_control(element, label, role, depth=8):
+        if attribute(element, "AXRole") == role and attribute(element, "AXTitle") == label:
+            return element
+        if depth:
+            for child in attribute(element, "AXChildren") or ():
+                result = find_control(child, label, role, depth - 1)
+                if result:
+                    return result
+        return None
+
+    window = wait_for("Grab's accessible snipping window",
+                      lambda: find_control(app, "grab screenshot selection", "AXWindow", depth=1))
+    assert AXUIElementSetAttributeValue(app, "AXFrontmost", True) == 0, "Could not activate Grab's application"
+    assert AXUIElementPerformAction(window, "AXRaise") == 0, "Could not raise Grab's overlay"
 
     def confirm():
-        for pressed in (True, False):
-            return_key = 36  # The Apple virtual key code for Return.
-            Quartz.CGEventPostToPid(pid, Quartz.CGEventCreateKeyboardEvent(source, return_key, pressed))
+        upload = wait_for("the enabled Upload button", lambda: find_control(window, "Upload", "AXButton"))
+        assert AXUIElementPerformAction(upload, "AXPress") == 0, "macOS did not invoke the Upload button"
 
     return confirm
 
@@ -372,7 +377,7 @@ def verify_screen(desktop, fixture, url, env, output):
             pixel = screenshot().getpixel(toolbar)
             return max(abs(before - after) for before, after in zip(source_toolbar, pixel)) > 30
 
-        for mode in ("region", "display"):
+        def capture(mode):
             settings["captureMode"] = mode
             snip_config.write_text(json.dumps(settings))
             previous = clipboard()
@@ -380,14 +385,11 @@ def verify_screen(desktop, fixture, url, env, output):
             with running([desktop, "snip"], snip_env) as process:
                 wait_for("the snipping overlay", overlay_visible)
                 time.sleep(0.25)
-                if MAC:
-                    confirm = mac_snip_input(process.pid, center, mode)
-                else:
-                    mouse.click(*center, button="left")
-                    if mode == "region":
-                        mouse.moveTo(center[0] - 80, center[1] - 55)
-                        mouse.dragTo(center[0] + 80, center[1] + 55, duration=0.4, button="left")
-                    confirm = lambda: mouse.press("enter")
+                confirm = mac_snip_window(process.pid) if MAC else lambda: mouse.press("enter")
+                mouse.click(*center, button="left")
+                if mode == "region":
+                    mouse.moveTo(center[0] - 80, center[1] - 55)
+                    mouse.dragTo(center[0] + 80, center[1] + 55, duration=0.4, button="left")
                 screenshot().save(output / f"snip-{mode}.png")
                 confirm()
                 link = new_share(url, previous)
@@ -409,3 +411,14 @@ def verify_screen(desktop, fixture, url, env, output):
                         diff = ImageChops.difference(uploaded.convert("RGB").crop(interior), source.crop(interior))
                     assert max(ImageStat.Stat(diff).mean) < 8, f"The {mode} did not match the fixture pixels"
                 print(f"Packaged snip uploaded the correct {mode}", flush=True)
+
+        failures = []
+        for mode in ("region", "display"):
+            try:
+                capture(mode)
+            except Exception as error:
+                screenshot().save(output / f"snip-{mode}-error.png")
+                error.add_note(f"Capture mode: {mode}")
+                failures.append(error)
+        if failures:
+            raise ExceptionGroup("Packaged screen capture failed", failures)

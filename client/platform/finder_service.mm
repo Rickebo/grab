@@ -65,7 +65,6 @@ void uploadFiles(const QStringList &paths)
         return;
     }
 
-    NSLog(@"Grab Finder received %ld selected items", static_cast<long>(paths.size()));
     QMetaObject::invokeMethod(QCoreApplication::instance(), [paths] { uploadFiles(paths); }, Qt::QueuedConnection);
 }
 @end
