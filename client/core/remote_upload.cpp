@@ -74,6 +74,10 @@ struct CurlRequest {
         const QByteArray caFile = qgetenv("CURL_CA_BUNDLE");
         if (!caFile.isEmpty()) {
             curl_easy_setopt(curl, CURLOPT_CAINFO, caFile.constData());
+#ifdef Q_OS_WIN
+        } else {
+            curl_easy_setopt(curl, CURLOPT_SSL_OPTIONS, long(CURLSSLOPT_NATIVE_CA));
+#endif
         }
         if (config.provider == QStringLiteral("ftps")) {
             curl_easy_setopt(curl, CURLOPT_USE_SSL, long(CURLUSESSL_ALL));

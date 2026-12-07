@@ -25,6 +25,9 @@ go build ./cmd/grabd
   with an upload token and through a local OIDC provider, save settings, and
   compare the downloaded snips to the selected source pixels. The CLI smoke test extracts both archive formats and
   checks share expiry, disk cleanup, and persistence across a server restart.
+- The client release jobs test extracted archives on Linux x86-64, macOS
+  Apple Silicon and Intel, and Windows x64. They launch the desktop and use
+  the packaged CLI to archive and upload a directory.
 - Linux CI checks direct uploads against RustFS, FTP, FTPS, and OpenSSH SFTP.
 - The KDE Wayland runner tests the installed binaries in a virtual Plasma
   session. It captures regions, the display, and a covered window, checks

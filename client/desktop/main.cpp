@@ -51,7 +51,7 @@ int main(int argc, char **argv)
 #ifdef Q_OS_LINUX
     canCaptureWindow = grab::portalWindowCaptureAvailable();
 #endif
-    const auto command = app.arguments().value(1);
+    const auto command = app.arguments().value(1, QStringLiteral("history"));
     if (command == QStringLiteral("settings") || command == QStringLiteral("history")) {
         grab::SettingsController settings(nullptr, canCaptureWindow);
         grab::HistoryController history;

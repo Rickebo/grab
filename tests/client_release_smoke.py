@@ -1,0 +1,105 @@
+"""Run an extracted release with the Qt and vcpkg build environment removed."""
+import argparse
+import io
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tarfile
+import tempfile
+import zipfile
+
+from upload_smoke import TEST_TOKEN, local_address, read_url, run_server, upload
+
+
+def verify_bundle(app):
+    subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
+
+    # The runner can resolve Homebrew paths that won't exist on a user's Mac.
+    for path in app.rglob("*"):
+        if not path.is_file() or path.is_symlink():
+            continue
+        with path.open("rb") as stream:
+            magic = stream.read(4)
+        if magic not in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf"):
+            continue
+        commands = subprocess.check_output(["otool", "-l", path], text=True)
+        for dependency in re.findall(r"^\s*name (/.*?) \(offset \d+\)$", commands, re.MULTILINE):
+            assert dependency.startswith(("/usr/lib/", "/System/Library/")), (path, dependency)
+
+
+def verify_gui(command, env):
+    with subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as app:
+        try:
+            output, _ = app.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            if sys.platform == "win32" and len(command) > 1:
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(app.pid)], check=True)
+            else:
+                app.terminate()
+            app.communicate(timeout=10)
+        else:
+            raise AssertionError(f"{command[0]} exited during startup ({app.returncode}): {output!r}")
+
+
+def verify(archive, released_version, grabd):
+    with tempfile.TemporaryDirectory(prefix="grab-release-smoke-") as directory:
+        working = Path(directory)
+        extracted = working / "app"
+        extracted.mkdir()
+        if sys.platform == "darwin":
+            subprocess.run(["ditto", "-x", "-k", archive, extracted], check=True)
+            app = extracted / "Grab.app"
+            verify_bundle(app)
+            binaries = app / "Contents" / "MacOS"
+        elif sys.platform == "win32":
+            with zipfile.ZipFile(archive) as contents:
+                contents.extractall(extracted)
+            binaries = extracted / "bin"
+            for runtime in ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
+                assert (binaries / runtime).is_file(), f"The Windows package is missing {runtime}"
+        else:
+            with tarfile.open(archive, "r:gz") as contents:
+                contents.extractall(extracted, filter="data")
+            binaries = extracted / "bin"
+
+        env = {key: value for key, value in os.environ.items()
+               if not key.startswith(("QT_", "QML", "DYLD_", "GRAB_"))}
+        if sys.platform == "win32":
+            env["PATH"] = str(Path(env["SystemRoot"]) / "System32")
+        elif sys.platform == "darwin":
+            env["PATH"] = "/usr/bin:/bin"
+        else:
+            env.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software")
+        suffix = ".exe" if sys.platform == "win32" else ""
+        grab = binaries / f"grab{suffix}"
+        desktop = binaries / f"grab-desktop{suffix}"
+        version = subprocess.check_output([grab, "--version"], env=env, text=True, timeout=10)
+        assert version.strip() == f"grab {released_version}", version
+
+        server = local_address()
+        url = f"http://{server}"
+        config = working / "grab.json"
+        config.write_text(json.dumps({"serverUrl": url, "token": TEST_TOKEN}))
+        env["GRAB_CONFIG_FILE"] = str(config)
+        folder = working / "release-sample"
+        folder.mkdir()
+        (folder / "test.txt").write_bytes(b"packaged grab")
+
+        with run_server(grabd, working / "data", server, url, env):
+            link = upload(grab, folder, env, url)
+            with zipfile.ZipFile(io.BytesIO(read_url(link)[0])) as uploaded:
+                assert uploaded.read("release-sample/test.txt") == b"packaged grab"
+            verify_gui([desktop], env)
+            verify_gui([grab, "settings"], env)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--archive", required=True, type=Path)
+    parser.add_argument("--version", required=True)
+    parser.add_argument("--grabd", required=True, type=Path)
+    args = parser.parse_args()
+    verify(args.archive.resolve(), args.version, args.grabd.resolve())

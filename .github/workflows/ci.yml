@@ -22,14 +22,24 @@ jobs:
       matrix:
         include:
           - os: ubuntu-24.04
+            platform: linux-x86_64
             grab: build/grab
             grabd: build/grabd
             desktop_test: build/grab-desktop-integration
           - os: macos-15
+            platform: macos-arm64
+            arch: arm64
+            grab: build/grab
+            grabd: build/grabd
+            desktop_test: build/grab-desktop-integration
+          - os: macos-15-intel
+            platform: macos-x86_64
+            arch: x86_64
             grab: build/grab
             grabd: build/grabd
             desktop_test: build/grab-desktop-integration
           - os: windows-2025
+            platform: windows-x86_64
             grab: build/Release/grab.exe
             grabd: build/grabd.exe
             desktop_test: build/Release/grab-desktop-integration.exe
@@ -60,6 +70,7 @@ jobs:
         shell: bash
         env:
           GRAB_VERSION: ${{ inputs.version || '0.1.0' }}
+          GRAB_ARCH: ${{ matrix.arch }}
         run: |
           args=()
           if [[ "$RUNNER_OS" == 'Windows' ]]; then
@@ -68,7 +79,8 @@ jobs:
                    "-DVCPKG_TARGET_TRIPLET=x64-windows")
           elif [[ "$RUNNER_OS" == 'macOS' ]]; then
             archive_prefix="$(brew --prefix libarchive)"
-            args+=("-DCURL_DIR=$(brew --prefix curl)/lib/cmake/CURL"
+            args+=("-DCMAKE_OSX_ARCHITECTURES=$GRAB_ARCH"
+                   "-DCURL_DIR=$(brew --prefix curl)/lib/cmake/CURL"
                    "-DLibArchive_INCLUDE_DIR=$archive_prefix/include"
                    "-DLibArchive_LIBRARY=$archive_prefix/lib/libarchive.dylib")
           fi
@@ -104,23 +116,28 @@ jobs:
         run: |
           python3 -m pip install boto3 pyftpdlib pyopenssl
           python3 tests/direct_upload_smoke.py --grab "$GRAB_BIN"
-      - name: Package Linux desktop
-        if: runner.os == 'Linux' && inputs.package
+      - name: Package and test the extracted client
+        if: inputs.package || github.event_name == 'pull_request'
+        shell: bash
         env:
-          GRAB_VERSION: ${{ inputs.version }}
+          GRAB_VERSION: ${{ inputs.version || '0.1.0' }}
+          GRAB_PLATFORM: ${{ matrix.platform }}
+          GRABD_BIN: ${{ matrix.grabd }}
         run: |
-          cmake --install build --prefix "$PWD/package"
-          cp README.md LICENSE package
-          mkdir -p dist
-          archive="dist/grab-$GRAB_VERSION-linux-x86_64.tar.gz"
-          tar -czf "$archive" -C package .
-          tar -xzf "$archive" -C "$RUNNER_TEMP" ./bin/grab
-          LD_LIBRARY_PATH="$QT_ROOT_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$RUNNER_TEMP/bin/grab" --version
+          python3 packaging/client_release.py --platform "$GRAB_PLATFORM" --version "$GRAB_VERSION"
+          extension=zip
+          if [[ "$RUNNER_OS" == 'Linux' ]]; then
+            extension=tar.gz
+            export LD_LIBRARY_PATH="$QT_ROOT_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          fi
+          python3 tests/client_release_smoke.py \
+            --archive "dist/grab-$GRAB_VERSION-$GRAB_PLATFORM.$extension" \
+            --version "$GRAB_VERSION" --grabd "$GRABD_BIN"
       - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux' && inputs.package
+        if: inputs.package || github.event_name == 'pull_request'
         with:
-          name: grab-desktop-linux
-          path: dist/*.tar.gz
+          name: grab-client-${{ matrix.platform }}
+          path: dist/grab-*
           if-no-files-found: error
 
   packaging:
