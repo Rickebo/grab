@@ -202,7 +202,10 @@ def verify_file_manager(action, workspace, url):
 def verify_shortcut_installation(installation, desktop):
     if MAC:
         installer = installation / "Grab.app/Contents/Resources/install-shortcut.sh"
-        target = f"gui/{os.getuid()}/io.github.rickebo.grab.shortcut"
+        label = "io.github.rickebo.grab.shortcut"
+        agent = Path.home() / "Library/LaunchAgents" / f"{label}.plist"
+        assert not agent.exists(), f"The test profile already has a Grab shortcut at {agent}"
+        target = f"gui/{os.getuid()}/{label}"
         try:
             subprocess.run([installer], check=True, timeout=15)
 
@@ -213,14 +216,27 @@ def verify_shortcut_installation(installation, desktop):
             wait_for("Grab's macOS login shortcut listener", running_at_login)
         finally:
             subprocess.run([installer, "--remove"], check=True, timeout=15)
+        assert not agent.exists()
     else:
+        import winreg
+
+        def startup_command():
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
+                    return winreg.QueryValueEx(key, "GrabScreenshotShortcut")[0]
+            except FileNotFoundError:
+                return None
+
         installer = installation / "shortcut.ps1"
+        assert startup_command() is None, "The test profile already has a Grab shortcut"
         try:
             powershell("-File", installer)
-            command = powershell("-Command", "Get-ItemPropertyValue 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' GrabScreenshotShortcut")
-            assert command.strip() == f'"{desktop.with_name("grab-shortcut.exe")}"', command
+            command = startup_command()
+            assert command and command.startswith('"') and command.endswith('"'), command
+            assert Path(command[1:-1]).resolve() == desktop.with_name("grab-shortcut.exe").resolve(), command
         finally:
             powershell("-File", installer, "-Remove")
+        assert startup_command() is None
 
 
 def prepare_windows_shortcut(output):
@@ -257,6 +273,7 @@ def prepare_windows_shortcut(output):
         if toggle.CurrentToggleState:
             toggle.Toggle()
         wait_for("Windows to release the Print Screen shortcut", snipping_tool_disabled)
+        print("Windows released Snipping Tool's Print Screen binding", flush=True)
     except Exception:
         ImageGrab.grab().save(output / "windows-keyboard-settings-error.png")
         raise
