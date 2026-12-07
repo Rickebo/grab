@@ -310,9 +310,14 @@ def verify_windows_ui(desktop, env, config, archive, output):
         settings.type_keys("^2", vk_packet=False)
         archive_choice = wait_for("the TAR.ZST option in Settings",
                                   lambda: settings.descendants(title="TAR.ZST", control_type="RadioButton"))
-        after = capture_window(settings.capture_as_image(), "settings-archives", output)
-        difference = ImageChops.difference(before, after)
-        assert max(ImageStat.Stat(difference).mean) > 2, "Navigating Settings did not visibly change the page"
+
+        def archives_rendered():
+            after = settings.capture_as_image().convert("RGB")
+            difference = ImageChops.difference(before, after)
+            return after if max(ImageStat.Stat(difference).mean) > 2 else None
+
+        after = wait_for("the Files & archives page to render", archives_rendered)
+        capture_window(after, "settings-archives", output)
         archive_choice[0].click_input()
         settings.type_keys("^s", vk_packet=False)
         wait_for("the saved archive format", lambda: json.loads(config.read_text()).get("archiveFormat") == "tar.zst")
