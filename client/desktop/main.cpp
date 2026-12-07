@@ -7,6 +7,8 @@
 
 #ifdef Q_OS_LINUX
 #include "window_portal.h"
+#elif defined(Q_OS_MACOS)
+#include "finder_service.h"
 #endif
 
 #include <QGuiApplication>
@@ -53,6 +55,9 @@ int main(int argc, char **argv)
 #endif
     const auto command = app.arguments().value(1, QStringLiteral("history"));
     if (command == QStringLiteral("settings") || command == QStringLiteral("history")) {
+#ifdef Q_OS_MACOS
+        grab::registerFinderService();
+#endif
         grab::SettingsController settings(nullptr, canCaptureWindow);
         grab::HistoryController history;
         QQmlApplicationEngine settingsEngine;

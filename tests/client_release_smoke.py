@@ -96,7 +96,7 @@ def verify_sftp(grab, config, sample, env):
                     client.kill()
 
 
-def verify(archive, released_version, grabd):
+def verify(archive, released_version, grabd, window_fixture=None, native_output=None):
     with extracted_workspace() as working:
         extracted = working / "app"
         extracted.mkdir()
@@ -145,6 +145,10 @@ def verify(archive, released_version, grabd):
                 assert uploaded.read("release-sample/test.txt") == b"packaged grab"
             verify_gui([desktop], env)
             verify_gui([grab, "settings"], env)
+            if window_fixture:
+                from native_desktop import verify as verify_native
+
+                verify_native(extracted, desktop, window_fixture, config, url, env, native_output)
         verify_sftp(grab, config, folder / "test.txt", env)
 
 
@@ -153,5 +157,10 @@ if __name__ == "__main__":
     parser.add_argument("--archive", required=True, type=Path)
     parser.add_argument("--version", required=True)
     parser.add_argument("--grabd", required=True, type=Path)
+    parser.add_argument("--window-fixture", type=Path)
+    parser.add_argument("--native-output", type=Path)
     args = parser.parse_args()
-    verify(args.archive.resolve(), args.version, args.grabd.resolve())
+    if bool(args.window_fixture) != bool(args.native_output):
+        parser.error("--window-fixture and --native-output must be supplied together")
+    verify(args.archive.resolve(), args.version, args.grabd.resolve(),
+           args.window_fixture and args.window_fixture.resolve(), args.native_output)

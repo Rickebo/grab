@@ -60,6 +60,18 @@ set_target_properties(grab-desktop PROPERTIES
     MACOSX_BUNDLE_GUI_IDENTIFIER com.rickebo.grab
     MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
     MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}")
+if(APPLE)
+    enable_language(OBJCXX)
+    target_sources(grab-desktop PRIVATE client/platform/finder_service.mm)
+    target_include_directories(grab-desktop PRIVATE client/platform)
+    target_compile_options(grab-desktop PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
+    find_library(AppKit AppKit REQUIRED)
+    target_link_libraries(grab-desktop PRIVATE ${AppKit})
+    set_target_properties(grab-desktop PROPERTIES
+        OBJCXX_STANDARD 20
+        OBJCXX_STANDARD_REQUIRED ON
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/Info.plist.in")
+endif()
 file(GLOB_RECURSE grab_qml_support CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
     client/qml/components/*.qml client/qml/logic/*.js)
 set(grab_qml_files client/qml/SettingsWindow.qml client/qml/HistoryWindow.qml client/qml/SnipWindow.qml ${grab_qml_support})
@@ -85,10 +97,8 @@ if(MSVC)
 endif()
 
 if(BUILD_TESTING)
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        add_executable(grab-window-fixture tests/window_fixture.cpp)
-        target_link_libraries(grab-window-fixture PRIVATE Qt6::Gui)
-    endif()
+    add_executable(grab-window-fixture tests/window_fixture.cpp)
+    target_link_libraries(grab-window-fixture PRIVATE Qt6::Gui)
     find_package(Qt6 6.8 REQUIRED COMPONENTS Test QuickTest)
     qt_add_executable(grab-capture-tests tests/capture_test.cpp)
     target_link_libraries(grab-capture-tests PRIVATE grab-capture Qt6::Test)
