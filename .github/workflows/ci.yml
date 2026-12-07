@@ -129,6 +129,7 @@ jobs:
           GRAB_PLATFORM: ${{ matrix.platform }}
           GRABD_BIN: ${{ matrix.grabd }}
           NATIVE_FIXTURE: ${{ matrix.native_fixture }}
+          GRAB_REQUIRE_NATIVE_DESKTOP: '1'
         run: |
           python3 packaging/client_release.py --platform "$GRAB_PLATFORM" --version "$GRAB_VERSION"
           extension=zip

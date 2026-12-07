@@ -440,9 +440,9 @@ def verify_screen(desktop, fixture, url, env, output):
             previous = clipboard()
             mouse.moveTo(*center)
             with running([desktop, "snip"], snip_env) as process:
+                window = mac_window(process.pid, "grab screenshot selection") if MAC else None
                 wait_for("the snipping overlay", overlay_visible)
                 time.sleep(0.25)
-                window = mac_window(process.pid, "grab screenshot selection") if MAC else None
                 mouse.click(*center, button="left")
                 if mode == "region":
                     mouse.moveTo(center[0] - 80, center[1] - 55)
@@ -470,6 +470,7 @@ def verify_screen(desktop, fixture, url, env, output):
                         interior = (source.width // 4, source.height // 4, source.width * 3 // 4, source.height * 3 // 4)
                         diff = ImageChops.difference(uploaded.convert("RGB").crop(interior), source.crop(interior))
                     assert max(ImageStat.Stat(diff).mean) < 8, f"The {mode} did not match the fixture pixels"
+                assert process.wait(timeout=10) == 0, "Grab did not close normally after copying the link"
                 print(f"Packaged snip uploaded the correct {mode}", flush=True)
 
         failures = []

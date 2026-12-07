@@ -29,13 +29,15 @@ go build ./cmd/grabd
   Apple Silicon and Intel, and Windows x64. They launch the desktop and use
   the packaged CLI to archive and upload a directory.
 - Windows and macOS release tests invoke the installed File Explorer verb or
-  Finder service through the operating system. They check the clipboard, public
-  file contents, and directory ZIP. Where the runner allows desktop capture
-  and input, the packaged desktop snips a known on-screen fixture and the test
-  checks the returned region and full display. Look for screenshots and macOS
-  permission results in the `grab-native-desktop-*` workflow artifacts. Set
-  `GRAB_REQUIRE_NATIVE_DESKTOP=1` on a Mac with the appropriate permissions to
-  require the display scenarios.
+  Finder service through the operating system. They verify clipboard links,
+  downloaded file bytes, and ZIP members including Unicode filenames. They
+  use the installed UI to view uploads, save an archive preference, and delete
+  a share, then verify its public link returns 404. The snipper tests compare
+  the uploaded region and display to the pixels of a known on-screen fixture.
+  Look for UI screenshots and macOS permission results in the
+  `grab-native-desktop-*` workflow artifacts. GitHub Actions requires the
+  native capture scenarios. For a local Mac run, give the runner screen
+  recording and accessibility permissions and set `GRAB_REQUIRE_NATIVE_DESKTOP=1`.
 - Linux CI checks direct uploads against RustFS, FTP, FTPS, and OpenSSH SFTP.
 - The KDE Wayland runner tests the installed binaries in a virtual Plasma
   session. It captures regions, the display, and a covered window, checks
