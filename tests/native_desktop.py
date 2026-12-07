@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 import zipfile
@@ -153,8 +154,10 @@ def verify_file_manager(action, workspace, url):
         invoke(folder)
         archive = new_share(url, link)
         with zipfile.ZipFile(io.BytesIO(read_url(archive)[0])) as contents:
-            assert contents.namelist() == [f"{folder.name}/", f"{folder.name}/{sample.name}"]
-            assert contents.read(f"{folder.name}/{sample.name}") == sample.read_bytes()
+            names = {unicodedata.normalize("NFC", name): name for name in contents.namelist()}
+            expected = f"{folder.name}/{sample.name}"
+            assert names.keys() == {f"{folder.name}/", expected}, list(names)
+            assert contents.read(names[expected]) == sample.read_bytes()
     return archive
 
 

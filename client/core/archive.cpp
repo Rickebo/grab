@@ -83,7 +83,8 @@ bool archiveDirectory(const QString &directory, const QString &format, const QSt
 
     Writer writer(archive_write_new(), archive_write_free);
     if (format == QStringLiteral("zip")) {
-        if (archive_write_set_format_zip(writer.get()) != ARCHIVE_OK) {
+        if (archive_write_set_format_zip(writer.get()) != ARCHIVE_OK
+            || archive_write_set_format_option(writer.get(), "zip", "hdrcharset", "UTF-8") != ARCHIVE_OK) {
             *error = archiveError(writer.get());
             return false;
         }
