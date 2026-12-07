@@ -27,4 +27,5 @@ plutil -insert ProgramArguments -xml '<array/>' "$temp"
 plutil -insert ProgramArguments.0 -string "$listener" "$temp"
 launchctl bootout "$domain/$label" 2>/dev/null || true
 mv -f "$temp" "$agent"
+launchctl enable "$domain/$label"
 launchctl bootstrap "$domain" "$agent"

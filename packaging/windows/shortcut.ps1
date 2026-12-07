@@ -16,7 +16,10 @@ if (!$Remove -and !(Test-Path -LiteralPath $listener -PathType Leaf)) {
 
 Get-Process -Name grab-shortcut -ErrorAction SilentlyContinue |
     Where-Object { $_.Path -in $installedPaths } |
-    Stop-Process
+    ForEach-Object {
+        Stop-Process -InputObject $_
+        $_.WaitForExit()
+    }
 
 if ($Remove) {
     if ($previous) {

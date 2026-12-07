@@ -75,7 +75,7 @@ int main(int argc, char **argv)
         }
         std::puts("ready");
         std::fflush(stdout);
-        RunApplicationEventLoop();
+        [NSApp run];
         UnregisterEventHotKey(key);
         RemoveEventHandler(handler);
     }

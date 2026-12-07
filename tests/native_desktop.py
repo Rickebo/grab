@@ -199,12 +199,40 @@ def verify_file_manager(action, workspace, url):
     return archive
 
 
+def verify_shortcut_installation(installation, desktop):
+    if MAC:
+        installer = installation / "Grab.app/Contents/Resources/install-shortcut.sh"
+        target = f"gui/{os.getuid()}/io.github.rickebo.grab.shortcut"
+        try:
+            subprocess.run([installer], check=True, timeout=15)
+
+            def running_at_login():
+                result = subprocess.check_output(["launchctl", "print", target], text=True, timeout=5)
+                return "state = running" in result and str(desktop.with_name("grab-shortcut")) in result
+
+            wait_for("Grab's macOS login shortcut listener", running_at_login)
+        finally:
+            subprocess.run([installer, "--remove"], check=True, timeout=15)
+    else:
+        installer = installation / "shortcut.ps1"
+        try:
+            powershell("-File", installer)
+            command = powershell("-Command", "Get-ItemPropertyValue 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' GrabScreenshotShortcut")
+            assert command.strip() == f'"{desktop.with_name("grab-shortcut.exe")}"', command
+        finally:
+            powershell("-File", installer, "-Remove")
+
+
 def verify(installation, desktop, fixture, config, url, env, output):
     output.mkdir(parents=True, exist_ok=True)
     permissions = mac_permissions(output) if MAC else None
     if MAC and os.environ.get("GITHUB_ACTIONS") == "true" and permissions["screenRecording"] and permissions["postEvents"]:
         dismiss_runner_network_prompt(output)
     failures = []
+    try:
+        verify_shortcut_installation(installation, desktop)
+    except Exception as error:
+        failures.append(error)
     try:
         if permissions is None or (permissions["screenRecording"] and permissions["postEvents"]):
             verify_screen(desktop, fixture, url, env, output)
