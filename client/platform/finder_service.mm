@@ -65,6 +65,7 @@ void uploadFiles(const QStringList &paths)
         return;
     }
 
+    NSLog(@"Grab Finder received %ld selected items", static_cast<long>(paths.size()));
     QMetaObject::invokeMethod(QCoreApplication::instance(), [paths] { uploadFiles(paths); }, Qt::QueuedConnection);
 }
 @end
@@ -74,7 +75,7 @@ namespace grab {
 void registerFinderService()
 {
     static GrabFinderService *const provider = [[GrabFinderService alloc] init];
-    [NSApp setServicesProvider:provider];
+    NSRegisterServicesProvider(provider, @"com.rickebo.grab");
 }
 
 }

@@ -174,6 +174,10 @@ def verify(installation, desktop, fixture, config, url, env, output):
             verify_windows_ui(desktop, env, config, archive, output)
     except Exception as error:
         failures.append(error)
+        if MAC:
+            subprocess.run(["/usr/bin/log", "show", "--last", "2m", "--style", "compact", "--predicate",
+                            'process == "grab-desktop" AND eventMessage CONTAINS "Grab Finder"'],
+                           check=False, timeout=15)
     try:
         if permissions is None or all(permissions.values()):
             verify_screen(desktop, fixture, url, env, output)
@@ -276,7 +280,7 @@ def verify_screen(desktop, fixture, url, env, output):
                 wait_for("the snipping overlay", lambda: color_distance(screenshot()) > 10)
                 if mode == "region":
                     mouse.moveTo(center[0] - 80, center[1] - 55)
-                    mouse.dragTo(center[0] + 80, center[1] + 55, duration=0.4)
+                    mouse.dragTo(center[0] + 80, center[1] + 55, duration=0.4, button="left")
                 else:
                     mouse.press("d")
                 screenshot().save(output / f"snip-{mode}.png")

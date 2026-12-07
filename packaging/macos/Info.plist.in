@@ -29,7 +29,7 @@
             <key>NSMessage</key>
             <string>uploadSelection</string>
             <key>NSPortName</key>
-            <string>Grab</string>
+            <string>${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
             <key>NSRequiredContext</key>
             <dict/>
             <key>NSSendTypes</key>
