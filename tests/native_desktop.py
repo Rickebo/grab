@@ -99,45 +99,61 @@ def explorer_action(installation):
 
 
 @contextmanager
-def finder_action(installation, env):
-    from AppKit import NSPerformService, NSPasteboard, NSUpdateDynamicServices, NSWorkspace, NSWorkspaceOpenConfiguration
-    from Foundation import NSDate, NSRunLoop, NSURL
+def finder_action(installation, output):
+    from AppKit import NSWorkspace
+    from HIServices import AXUIElementCopyAttributeValue, AXUIElementCreateApplication, AXUIElementPerformAction
+    from PIL import ImageGrab
+
+    def attribute(element, name):
+        status, value = AXUIElementCopyAttributeValue(element, name, None)
+        return value if status == 0 else None
+
+    def menu_item(root, title, depth=4):
+        if attribute(root, "AXTitle") == title:
+            return root
+        if depth:
+            for child in attribute(root, "AXChildren") or ():
+                result = menu_item(child, title, depth - 1)
+                if result:
+                    return result
+        return None
+
+    def press(item):
+        status = AXUIElementPerformAction(item, "AXPress")
+        assert status == 0, (attribute(item, "AXTitle"), status)
+
+    def invoke(path):
+        subprocess.run(["/usr/bin/open", "-R", path], check=True, timeout=10)
+
+        def active_finder():
+            front = NSWorkspace.sharedWorkspace().frontmostApplication()
+            return front if front and front.bundleIdentifier() == "com.apple.finder" else None
+
+        finder = wait_for("Finder to reveal the selected item", active_finder)
+        application = AXUIElementCreateApplication(finder.processIdentifier())
+        bar = wait_for("Finder's menu bar", lambda: attribute(application, "AXMenuBar"))
+        finder_menu = wait_for("the Finder menu", lambda: menu_item(bar, "Finder", depth=1))
+        press(finder_menu)
+        try:
+            services = wait_for("Finder's Services menu", lambda: menu_item(finder_menu, "Services"))
+            press(services)
+            action = wait_for("Grab in Finder's Services menu", lambda: menu_item(services, MENU))
+            ImageGrab.grab().save(output / "finder-services.png")
+            press(action)
+        except Exception:
+            ImageGrab.grab().save(output / "finder-services-error.png")
+            raise
 
     app = installation / "Grab.app"
     lsregister = ("/System/Library/Frameworks/CoreServices.framework/Frameworks/"
                   "LaunchServices.framework/Support/lsregister")
     subprocess.run([lsregister, "-f", app], check=True, timeout=10)
     try:
-        NSUpdateDynamicServices()
-        launch = NSWorkspaceOpenConfiguration.configuration()
-        launch.setCreatesNewApplicationInstance_(True)
-        launch.setArguments_(["history"])
-        launch.setEnvironment_({key: value for key, value in env.items() if not key.startswith("GRAB_")})
-        result = []
-        NSWorkspace.sharedWorkspace().openApplicationAtURL_configuration_completionHandler_(
-            NSURL.fileURLWithPath_(str(app)), launch, lambda running, error: result.append((running, error))
-        )
-
-        def pump_events():
-            NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.1))
-
-        [(application, error)] = wait_for("Launch Services to start Grab", lambda: pump_events() or result)
-        if error is not None:
-            raise RuntimeError(f"Launch Services could not open Grab: {error}")
-        try:
-            def invoke(path):
-                board = NSPasteboard.pasteboardWithUniqueName()
-                try:
-                    assert board.writeObjects_([NSURL.fileURLWithPath_(str(path))])
-                    assert NSPerformService(MENU, board), f"macOS did not run the Grab Finder service for {path}"
-                finally:
-                    board.releaseGlobally()
-
-            yield invoke
-        finally:
-            application.forceTerminate()
-            wait_for("the Finder service host to exit", lambda: pump_events() or application.isTerminated())
+        yield invoke
     finally:
+        for application in NSWorkspace.sharedWorkspace().runningApplications():
+            if application.bundleURL() and Path(application.bundleURL().path()).resolve() == app.resolve():
+                application.forceTerminate()
         subprocess.run([lsregister, "-u", app], check=True, timeout=10)
 
 
@@ -165,21 +181,8 @@ def verify(installation, desktop, fixture, config, url, env, output):
     output.mkdir(parents=True, exist_ok=True)
     permissions = mac_permissions(output) if MAC else None
     failures = []
-    action = finder_action(installation, env) if MAC else explorer_action(installation)
     try:
-        with default_config(config):
-            archive = verify_file_manager(action, config.parent, url)
-        print(f"{'Finder Services' if MAC else 'File Explorer shell'} uploaded a file and directory", flush=True)
-        if not MAC:
-            verify_windows_ui(desktop, env, config, archive, output)
-    except Exception as error:
-        failures.append(error)
-        if MAC:
-            subprocess.run(["/usr/bin/log", "show", "--last", "2m", "--style", "compact", "--predicate",
-                            'process == "grab-desktop" AND eventMessage CONTAINS "Grab Finder"'],
-                           check=False, timeout=15)
-    try:
-        if permissions is None or all(permissions.values()):
+        if permissions is None or (permissions["screenRecording"] and permissions["postEvents"]):
             verify_screen(desktop, fixture, url, env, output)
         else:
             reason = f"macOS runner lacks screen recording or input access: {permissions}"
@@ -188,16 +191,27 @@ def verify(installation, desktop, fixture, config, url, env, output):
             print(f"::notice::{reason}", flush=True)
     except Exception as error:
         failures.append(error)
+    try:
+        action = finder_action(installation, output) if MAC else explorer_action(installation)
+        with default_config(config):
+            archive = verify_file_manager(action, config.parent, url)
+        print(f"{'Finder Services' if MAC else 'File Explorer shell'} uploaded a file and directory", flush=True)
+        if not MAC:
+            verify_windows_ui(desktop, env, config, archive, output)
+    except Exception as error:
+        failures.append(error)
     if failures:
         raise ExceptionGroup("Native desktop integration failed", failures)
 
 
 def mac_permissions(output):
+    from HIServices import AXIsProcessTrusted
     from Quartz import CGPreflightPostEventAccess, CGPreflightScreenCaptureAccess
 
     permissions = {
         "screenRecording": bool(CGPreflightScreenCaptureAccess()),
         "postEvents": bool(CGPreflightPostEventAccess()),
+        "accessibility": bool(AXIsProcessTrusted()),
     }
     (output / "macos-permissions.json").write_text(json.dumps(permissions, indent=2) + "\n")
     return permissions
@@ -282,6 +296,7 @@ def verify_screen(desktop, fixture, url, env, output):
                     mouse.moveTo(center[0] - 80, center[1] - 55)
                     mouse.dragTo(center[0] + 80, center[1] + 55, duration=0.4, button="left")
                 else:
+                    mouse.click(*center, button="left")
                     mouse.press("d")
                 screenshot().save(output / f"snip-{mode}.png")
                 mouse.press("enter")
@@ -303,3 +318,4 @@ def verify_screen(desktop, fixture, url, env, output):
                         interior = (source.width // 4, source.height // 4, source.width * 3 // 4, source.height * 3 // 4)
                         diff = ImageChops.difference(uploaded.convert("RGB").crop(interior), source.crop(interior))
                     assert max(ImageStat.Stat(diff).mean) < 8, f"The {mode} did not match the fixture pixels"
+                print(f"Packaged snip uploaded the correct {mode}", flush=True)

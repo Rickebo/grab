@@ -140,7 +140,7 @@ jobs:
           if [[ -n "$NATIVE_FIXTURE" ]]; then
             python3 -m pip install pillow pyautogui
             if [[ "$RUNNER_OS" == 'macOS' ]]; then
-              python3 -m pip install pyobjc-framework-Cocoa pyobjc-framework-Quartz
+              python3 -m pip install pyobjc-framework-ApplicationServices pyobjc-framework-Cocoa pyobjc-framework-Quartz
             else
               python3 -m pip install pywinauto
             fi
