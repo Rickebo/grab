@@ -1,5 +1,6 @@
 """Run an extracted release with the Qt and vcpkg build environment removed."""
 import argparse
+from contextlib import contextmanager
 import io
 import json
 import os
@@ -10,9 +11,27 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import zipfile
 
 from upload_smoke import TEST_TOKEN, local_address, read_url, run_server, upload
+
+
+@contextmanager
+def extracted_workspace():
+    workspace = tempfile.TemporaryDirectory(prefix="grab-release-smoke-")
+    try:
+        yield Path(workspace.name)
+    finally:
+        for attempt in range(6):
+            try:
+                workspace.cleanup()
+                break
+            except PermissionError:
+                # Windows can keep plugin DLLs locked briefly after the desktop process exits.
+                if sys.platform != "win32" or attempt == 5:
+                    raise
+                time.sleep(1)
 
 
 def verify_bundle(app):
@@ -78,8 +97,7 @@ def verify_sftp(grab, config, sample, env):
 
 
 def verify(archive, released_version, grabd):
-    with tempfile.TemporaryDirectory(prefix="grab-release-smoke-") as directory:
-        working = Path(directory)
+    with extracted_workspace() as working:
         extracted = working / "app"
         extracted.mkdir()
         if sys.platform == "darwin":
