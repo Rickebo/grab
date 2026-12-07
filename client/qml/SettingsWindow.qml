@@ -1364,17 +1364,21 @@ ApplicationWindow {
                     }
 
                     CheckBox {
+                        id: doubleClickCheckbox
                         objectName: "prefDoubleClick"
                         text: qsTr("Double-click the selection to upload")
                         checked: root.draftDoubleClick
                         onToggled: root.draftDoubleClick = checked
+                        Accessible.onToggleAction: doubleClickCheckbox.click()
                     }
 
                     CheckBox {
+                        id: magnifierCheckbox
                         objectName: "prefMagnifier"
                         text: qsTr("Show magnifier")
                         checked: root.draftMagnifier
                         onToggled: root.draftMagnifier = checked
+                        Accessible.onToggleAction: magnifierCheckbox.click()
                     }
                 }
 

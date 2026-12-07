@@ -171,6 +171,7 @@ def finder_action(installation, output):
         for application in NSWorkspace.sharedWorkspace().runningApplications():
             if application.bundleURL() and Path(application.bundleURL().path()).resolve() == app.resolve():
                 application.forceTerminate()
+                wait_for("the Finder service process to close", application.isTerminated)
         subprocess.run([lsregister, "-u", app], check=True, timeout=10)
 
 
@@ -389,6 +390,8 @@ def verify_macos_ui(desktop, env, config, archive, output):
         before = capture(process.pid, "grab Settings", "settings-upload")
         pyautogui.hotkey("command", "2")
         mac_press_named(settings, "TAR.ZST", "AXRadioButton")
+        wait_for("the updated TAR.ZST archive preview",
+                 lambda: mac_find(settings, "my-folder uploads as my-folder.tar.zst"))
         after = capture(process.pid, "grab Settings", "settings-archives")
         assert max(ImageStat.Stat(ImageChops.difference(before, after)).mean) > 2, "Settings did not visibly change"
         mac_press_named(settings, "Save")
