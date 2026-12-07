@@ -51,6 +51,11 @@ def package(platform, version, build, dist):
                  f"-qmldir={ROOT / 'client/qml'}", "-codesign=-"],
                 check=True,
             )
+            # Qt deploys SQL plugins by default. Some depend on external database clients.
+            sql_drivers = app / "Contents" / "PlugIns" / "sqldrivers"
+            if sql_drivers.is_dir():
+                shutil.rmtree(sql_drivers)
+                subprocess.run(["codesign", "--force", "--sign", "-", app], check=True)
             app.rename(stage / "Grab.app")
             subprocess.run(["ditto", "-c", "-k", "--sequesterRsrc", stage, archive], check=True)
         else:
