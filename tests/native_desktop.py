@@ -168,10 +168,14 @@ def finder_action(installation, output):
     try:
         yield invoke
     finally:
+        def terminated(application):
+            pump_macos_events()
+            return application.isTerminated()
+
         for application in NSWorkspace.sharedWorkspace().runningApplications():
             if application.bundleURL() and Path(application.bundleURL().path()).resolve() == app.resolve():
                 application.forceTerminate()
-                wait_for("the Finder service process to close", application.isTerminated)
+                wait_for("the Finder service process to close", lambda: terminated(application))
         subprocess.run([lsregister, "-u", app], check=True, timeout=10)
 
 

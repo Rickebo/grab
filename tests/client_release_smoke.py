@@ -1,6 +1,7 @@
 """Run an extracted release with the Qt and vcpkg build environment removed."""
 import argparse
 from contextlib import contextmanager
+import errno
 import io
 import json
 import os
@@ -27,9 +28,10 @@ def extracted_workspace():
             try:
                 workspace.cleanup()
                 break
-            except PermissionError:
-                # Windows can keep plugin DLLs locked briefly after the desktop process exits.
-                if sys.platform != "win32" or attempt == 5:
+            except OSError as error:
+                locked_dll = sys.platform == "win32" and isinstance(error, PermissionError)
+                finder_metadata = sys.platform == "darwin" and error.errno == errno.ENOTEMPTY
+                if attempt == 5 or not (locked_dll or finder_metadata):
                     raise
                 time.sleep(1)
 
