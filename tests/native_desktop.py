@@ -447,14 +447,19 @@ def verify_screen(desktop, fixture, url, env, output):
             previous = clipboard()
             mouse.moveTo(*center)
             with running([desktop, "snip"], snip_env) as process:
-                window = mac_window(process.pid, "grab screenshot selection") if MAC else None
-                wait_for("the snipping overlay", overlay_visible)
+                if MAC:
+                    window = mac_window(process.pid, "grab screenshot selection")
+                else:
+                    wait_for("the snipping overlay", overlay_visible)
                 time.sleep(0.25)
                 mouse.click(*center, button="left")
                 if mode == "region":
                     mouse.moveTo(center[0] - 80, center[1] - 55)
                     mouse.dragTo(center[0] + 80, center[1] + 55, duration=0.4, button="left")
-                screenshot().save(output / f"snip-{mode}.png")
+                overlay = screenshot()
+                overlay.save(output / f"snip-{mode}.png")
+                assert max(ImageStat.Stat(ImageChops.difference(source, overlay)).mean) > 2, \
+                    f"The {mode} overlay did not visibly change the screen"
                 if MAC:
                     mac_press_named(window, "Upload")
                 else:
