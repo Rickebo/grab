@@ -215,7 +215,9 @@ def verify(installation, desktop, fixture, config, url, env, output):
         with default_config(config):
             archive = verify_file_manager(action, config.parent, url)
         print(f"{'Finder Services' if MAC else 'File Explorer shell'} uploaded a file and directory", flush=True)
-        if not MAC:
+        if MAC:
+            verify_macos_ui(desktop, env, config, archive, output)
+        else:
             verify_windows_ui(desktop, env, config, archive, output)
     except Exception as error:
         failures.append(error)
@@ -263,6 +265,27 @@ def dismiss_runner_network_prompt(output):
                         (1 - button.origin.y - button.size.height / 2) * height, button="left")
 
 
+def capture_window(image, label, output):
+    image = image.convert("RGB")
+    image.save(output / f"{label}.png")
+    assert image.width >= 420 and image.height >= 320, f"{label} is clipped: {image.size}"
+    assert image.convert("L").entropy() > 0.6, f"{label} did not render visible controls"
+    return image
+
+
+def verify_revoked(archive):
+    def revoked():
+        try:
+            read_url(archive)
+        except urllib.error.HTTPError as error:
+            if error.code == 404:
+                return True
+            raise
+        return False
+
+    wait_for("the archive's public link to be revoked", revoked)
+
+
 def verify_windows_ui(desktop, env, config, archive, output):
     from PIL import ImageChops, ImageStat
     from pywinauto import Application
@@ -271,25 +294,18 @@ def verify_windows_ui(desktop, env, config, archive, output):
         found = window.descendants(title=title, control_type="Button")
         return next((control for control in found if control.is_visible() and control.is_enabled()), None)
 
-    def capture(window, label):
-        image = window.capture_as_image().convert("RGB")
-        image.save(output / f"{label}.png")
-        assert image.width >= 420 and image.height >= 320, f"{label} is clipped: {image.size}"
-        assert image.convert("L").entropy() > 0.6, f"{label} did not render visible controls"
-        return image
-
     with running([desktop], env) as process:
         app = Application(backend="uia").connect(process=process.pid, timeout=15)
         history = app.window(title="grab — Uploads").wait("visible", timeout=15)
         wait_for("the archive in Uploads", lambda: history.descendants(title="folder with spaces.zip"))
-        capture(history, "uploads")
+        capture_window(history.capture_as_image(), "uploads", output)
         wait_for("the Settings button", lambda: button(history, "Settings")).click_input()
         settings = app.window(title="grab Settings").wait("visible", timeout=15)
-        before = capture(settings, "settings-upload")
+        before = capture_window(settings.capture_as_image(), "settings-upload", output)
         settings.type_keys("^2", vk_packet=False)
         archive_choice = wait_for("the TAR.ZST option in Settings",
                                   lambda: settings.descendants(title="TAR.ZST", control_type="RadioButton"))
-        after = capture(settings, "settings-archives")
+        after = capture_window(settings.capture_as_image(), "settings-archives", output)
         difference = ImageChops.difference(before, after)
         assert max(ImageStat.Stat(difference).mean) > 2, "Navigating Settings did not visibly change the page"
         archive_choice[0].click_input()
@@ -299,51 +315,92 @@ def verify_windows_ui(desktop, env, config, archive, output):
 
         wait_for("the archive's Delete button", lambda: button(history, "Delete")).click_input()
         yes = wait_for("the delete confirmation", lambda: button(history, "Yes"))
-        capture(history, "delete-confirmation")
+        capture_window(history.capture_as_image(), "delete-confirmation", output)
         yes.click_input()
-
-        def revoked():
-            try:
-                read_url(archive)
-            except urllib.error.HTTPError as error:
-                if error.code == 404:
-                    return True
-                raise
-            return False
-
-        wait_for("the archive's public link to be revoked", revoked)
+        verify_revoked(archive)
 
 
-def mac_snip_window(pid):
-    from HIServices import (AXUIElementCopyAttributeValue, AXUIElementCreateApplication,
-                            AXUIElementPerformAction, AXUIElementSetAttributeValue)
+def mac_attribute(element, name):
+    from HIServices import AXUIElementCopyAttributeValue
+
+    status, value = AXUIElementCopyAttributeValue(element, name, None)
+    return value if status == 0 else None
+
+
+def mac_find(element, label, role=None, depth=8):
+    if role is None or mac_attribute(element, "AXRole") == role:
+        if label in (mac_attribute(element, "AXTitle"), mac_attribute(element, "AXValue")):
+            return element
+    if depth:
+        for child in mac_attribute(element, "AXChildren") or ():
+            result = mac_find(child, label, role, depth - 1)
+            if result:
+                return result
+    return None
+
+
+def mac_press(element):
+    from HIServices import AXUIElementPerformAction
+
+    assert AXUIElementPerformAction(element, "AXPress") == 0, f"Could not press {mac_attribute(element, 'AXTitle')}"
+
+
+def mac_window(pid, title):
+    from HIServices import AXUIElementCreateApplication, AXUIElementPerformAction, AXUIElementSetAttributeValue
 
     app = AXUIElementCreateApplication(pid)
-
-    def attribute(element, name):
-        status, value = AXUIElementCopyAttributeValue(element, name, None)
-        return value if status == 0 else None
-
-    def find_control(element, label, role, depth=8):
-        if attribute(element, "AXRole") == role and attribute(element, "AXTitle") == label:
-            return element
-        if depth:
-            for child in attribute(element, "AXChildren") or ():
-                result = find_control(child, label, role, depth - 1)
-                if result:
-                    return result
-        return None
-
-    window = wait_for("Grab's accessible snipping window",
-                      lambda: find_control(app, "grab screenshot selection", "AXWindow", depth=1))
+    window = wait_for(title, lambda: mac_find(app, title, "AXWindow", depth=1))
     assert AXUIElementSetAttributeValue(app, "AXFrontmost", True) == 0, "Could not activate Grab's application"
-    assert AXUIElementPerformAction(window, "AXRaise") == 0, "Could not raise Grab's overlay"
+    assert AXUIElementPerformAction(window, "AXRaise") == 0, f"Could not raise {title}"
+    return window
 
-    def confirm():
-        upload = wait_for("the enabled Upload button", lambda: find_control(window, "Upload", "AXButton"))
-        assert AXUIElementPerformAction(upload, "AXPress") == 0, "macOS did not invoke the Upload button"
 
-    return confirm
+def mac_press_named(window, label, role="AXButton"):
+    mac_press(wait_for(label, lambda: mac_find(window, label, role)))
+
+
+def verify_macos_ui(desktop, env, config, archive, output):
+    import pyautogui
+    import Quartz
+    from PIL import ImageChops, ImageGrab, ImageStat
+
+    def capture(pid, title, label):
+        windows = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly,
+                                                   Quartz.kCGNullWindowID)
+        candidates = [item for item in windows
+                      if item["kCGWindowOwnerPID"] == pid and item["kCGWindowLayer"] == 0]
+        assert candidates, f"No visible Grab window for {title}"
+        window = next((item for item in candidates if item.get("kCGWindowName") == title), candidates[0])
+        bounds = window["kCGWindowBounds"]
+        screen = ImageGrab.grab()
+        width, height = pyautogui.size()
+        left, top = bounds["X"], bounds["Y"]
+        right, bottom = left + bounds["Width"], top + bounds["Height"]
+        rect = tuple(round(value * ratio) for value, ratio in zip(
+            (left, top, right, bottom), (screen.width / width, screen.height / height) * 2))
+        return capture_window(screen.crop(rect), label, output)
+
+    with running([desktop], env) as process:
+        history = mac_window(process.pid, "grab — Uploads")
+        wait_for("the archive in Uploads", lambda: mac_find(history, "folder with spaces.zip"))
+        capture(process.pid, "grab — Uploads", "uploads")
+        mac_press_named(history, "Settings")
+        settings = mac_window(process.pid, "grab Settings")
+        before = capture(process.pid, "grab Settings", "settings-upload")
+        pyautogui.hotkey("command", "2")
+        mac_press_named(settings, "TAR.ZST", "AXRadioButton")
+        after = capture(process.pid, "grab Settings", "settings-archives")
+        assert max(ImageStat.Stat(ImageChops.difference(before, after)).mean) > 2, "Settings did not visibly change"
+        mac_press_named(settings, "Save")
+        wait_for("the saved archive format", lambda: json.loads(config.read_text()).get("archiveFormat") == "tar.zst")
+        pyautogui.press("escape")
+
+        history = mac_window(process.pid, "grab — Uploads")
+        mac_press_named(history, "Delete")
+        yes = wait_for("the delete confirmation", lambda: mac_find(history, "Yes", "AXButton"))
+        capture(process.pid, "grab — Uploads", "delete-confirmation")
+        mac_press(yes)
+        verify_revoked(archive)
 
 
 def verify_screen(desktop, fixture, url, env, output):
@@ -385,13 +442,16 @@ def verify_screen(desktop, fixture, url, env, output):
             with running([desktop, "snip"], snip_env) as process:
                 wait_for("the snipping overlay", overlay_visible)
                 time.sleep(0.25)
-                confirm = mac_snip_window(process.pid) if MAC else lambda: mouse.press("enter")
+                window = mac_window(process.pid, "grab screenshot selection") if MAC else None
                 mouse.click(*center, button="left")
                 if mode == "region":
                     mouse.moveTo(center[0] - 80, center[1] - 55)
                     mouse.dragTo(center[0] + 80, center[1] + 55, duration=0.4, button="left")
                 screenshot().save(output / f"snip-{mode}.png")
-                confirm()
+                if MAC:
+                    mac_press_named(window, "Upload")
+                else:
+                    mouse.press("enter")
                 link = new_share(url, previous)
                 payload, headers = read_url(link)
                 assert headers.get_content_type() == "image/png"
