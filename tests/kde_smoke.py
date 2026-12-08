@@ -54,17 +54,23 @@ def clipboard():
         return ""
 
 
-def snip(working, input_driver, url, mode, size):
+def overlay_count(log):
+    return sum('.get_layer_surface(' in line and ', 3, "utility")' in line for line in log.splitlines())
+
+
+def snip(working, input_driver, url, mode, size, overlays=1):
     subprocess.run([input_driver, "move", "140", "180"], check=True, timeout=3)
-    with background(["grab", "snip"], working / f"{mode}.log",
-                    env={**os.environ, "WAYLAND_DEBUG": "client"}) as child:
+    log_path = working / f"{mode}.log"
+    with background(["grab", "snip"], log_path, env={**os.environ, "WAYLAND_DEBUG": "client"}) as child:
+        wait_for(lambda: overlay_count(log_path.read_text()) == overlays,
+                 f"Grab did not open {overlays} KDE overlay surfaces")
         deadline = time.monotonic() + 18
         while child.poll() is None and time.monotonic() < deadline:
             time.sleep(0.7)
             if child.poll() is None:
                 subprocess.run([input_driver, mode], check=True, timeout=3)
         assert child.poll() == 0, f"grab snip {mode} did not complete"
-    link = next(line for line in (working / f"{mode}.log").read_text().splitlines() if line.startswith(url + "/s/"))
+    link = next(line for line in log_path.read_text().splitlines() if line.startswith(url + "/s/"))
     png, headers = read_url(link)
     assert headers["Content-Type"] == "image/png"
     assert png[:16] == b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
@@ -196,7 +202,7 @@ def covered_window(working, input_driver, url, fixture):
             log_path = working / "window.log"
             with background(["grab", "window"], log_path, env={**os.environ, "WAYLAND_DEBUG": "client"}) as child:
                 def choose_target():
-                    if "set_fullscreen" in log_path.read_text():
+                    if overlay_count(log_path.read_text()):
                         return True
                     assert child.poll() is None, "Grab exited during window capture"
                     position = screen_text_position(working / "picker.png", target.lower().split())
@@ -258,7 +264,7 @@ def wayland_session(working, input_driver, grabd, window_fixture, displays):
                                check=True, timeout=15)
                 with run_server(grabd, working / "storage", address, url, os.environ):
                     if displays == 2:
-                        snip(working, input_driver, url, "second-region", (200, 150))
+                        snip(working, input_driver, url, "second-region", (200, 150), overlays=2)
                     else:
                         if window_fixture:
                             covered_window(working, input_driver, url, window_fixture)

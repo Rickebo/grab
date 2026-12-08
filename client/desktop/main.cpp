@@ -14,6 +14,7 @@
 #include <QGuiApplication>
 #include <QPointer>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QScreen>
@@ -40,6 +41,21 @@ QQuickWindow *openWindow(QQmlApplicationEngine &engine, const QString &type, QOb
     }
     return qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
 }
+
+#ifdef Q_OS_LINUX
+void prepareKdeOverlay(QQmlApplicationEngine &engine, QQuickWindow *window)
+{
+    if (!QGuiApplication::platformName().startsWith(QStringLiteral("wayland"))
+        || !qEnvironmentVariable("XDG_CURRENT_DESKTOP").split(QLatin1Char(':')).contains(QStringLiteral("KDE"))) {
+        return;
+    }
+    // Load the optional module before showing the window so KDE assigns its surface role up front.
+    QQmlComponent layer(&engine, QUrl(QStringLiteral("qrc:/grab/KdeOverlay.qml")));
+    if (layer.isReady()) {
+        delete layer.createWithInitialProperties({{ QStringLiteral("overlay"), QVariant::fromValue(window) }});
+    }
+}
+#endif
 
 }
 
@@ -144,6 +160,9 @@ int main(int argc, char **argv)
                 window->setScreen(frame.screen);
                 window->setGeometry(frame.screen->geometry());
             }
+#ifdef Q_OS_LINUX
+            prepareKdeOverlay(*preview, window);
+#endif
             windows.append(window);
             previews.push_back(std::move(preview));
         }
@@ -151,7 +170,7 @@ int main(int argc, char **argv)
             window->showFullScreen();
         }
         if (!windows.isEmpty()) {
-            windows.constFirst()->requestActivate();
+            windows.constLast()->requestActivate();
         }
     };
 

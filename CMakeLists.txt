@@ -89,6 +89,10 @@ foreach(qml_file IN LISTS grab_qml_files)
 endforeach()
 set(QT_QML_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/qml")
 qt_add_qml_module(grab-desktop URI Grab QML_FILES ${grab_qml_files})
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    qt_add_resources(grab-desktop grab_kde_overlay
+        PREFIX "/grab" BASE client/platform FILES client/platform/KdeOverlay.qml)
+endif()
 install(TARGETS grab-desktop
     BUNDLE DESTINATION .
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
