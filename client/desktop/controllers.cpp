@@ -10,6 +10,7 @@
 #include <QNetworkReply>
 #include <QTextStream>
 #include <QTimer>
+#include <QUuid>
 #include <QtMath>
 #include <cmath>
 #include <memory>
@@ -186,8 +187,10 @@ void SettingsController::report(const QString &kind, const QString &message)
     emit changed();
 }
 
+// Qt Quick caches images by URL across engines, including the previews for other displays.
 SnipController::SnipController(QImage frame, Config config, QObject *parent)
     : QObject(parent), frame_(std::move(frame)), config_(std::move(config))
+    , imageUrl_(QStringLiteral("image://frame/") + QUuid::createUuid().toString(QUuid::Id128))
     , temporary_(QDir::temp().filePath(QStringLiteral("grab-snip-XXXXXX")))
 {
 }

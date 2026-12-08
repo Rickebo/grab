@@ -24,6 +24,11 @@ Item {
     }
 
     Component {
+        id: previewScope
+        QtObject {}
+    }
+
+    Component {
         id: uploadProgress
         QtObject {
             property bool busy: false
@@ -48,6 +53,20 @@ Item {
             const item = findChild(window, name);
             verify(item !== null, "Missing item " + name);
             return item;
+        }
+
+        function test_each_display_previews_its_own_frame() {
+            const scope = createTemporaryObject(previewScope, harness);
+            const component = Qt.resolvedUrl("../../client/qml/SnipWindow.qml");
+            const colors = [Qt.rgba(1, 0, 0, 1), Qt.rgba(0, 0, 1, 1)];
+            const windows = colors.map(color => integration.openPreview(scope, component, color));
+            for (let i = 0; i < windows.length; ++i) {
+                show(windows[i]);
+                const frame = child(windows[i], "frame");
+                tryCompare(frame, "status", Image.Ready);
+                verify(waitForRendering(frame));
+                compare(grabImage(frame).pixel(100, 100), colors[i]);
+            }
         }
 
         function type(field, text) {
