@@ -101,7 +101,7 @@ public:
     explicit SnipController(QImage frame, Config config, QObject *parent = nullptr);
     ~SnipController() override;
 
-    QUrl imageUrl() const { return QUrl(QStringLiteral("image://frame/source")); }
+    QUrl imageUrl() const { return imageUrl_; }
     int imageWidth() const { return frame_.width(); }
     int imageHeight() const { return frame_.height(); }
     QString initialMode() const;
@@ -137,6 +137,7 @@ private:
     QThread *remoteThread_ = nullptr;
     QImage frame_;
     Config config_;
+    const QUrl imageUrl_;
     QTemporaryDir temporary_;
     QNetworkAccessManager network_;
     QPointer<QNetworkReply> reply_;

@@ -9,6 +9,10 @@ plugin), libarchive, libcurl, and PipeWire. For clipboard links, install
 `wl-clipboard` on Wayland or `xclip` on X11. Dolphin notifications use `notify-send`
 when available.
 
+On KDE Wayland, install the LayerShellQt QML module for an overlay without a
+window animation. The package is `layer-shell-qt` on Arch Linux and
+`qml6-module-org-kde-layershell` on Debian and Ubuntu.
+
 Run `./bin/grab settings` from the extracted directory. Add its `bin` directory to
 your PATH to run `grab` from anywhere.
 

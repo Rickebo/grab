@@ -4,6 +4,7 @@
 
 #include <QDesktopServices>
 #include <QEventLoop>
+#include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QTimer>
@@ -48,6 +49,20 @@ public:
             return nullptr;
         }
         return new grab::SnipController(frame_, std::move(config), scope);
+    }
+
+    Q_INVOKABLE QObject *openPreview(QObject *scope, const QUrl &component, const QColor &color)
+    {
+        QImage frame(frame_.size(), frame_.format());
+        frame.fill(color);
+        auto *engine = new QQmlApplicationEngine(scope);
+        auto *controller = new grab::SnipController(frame, grab::Config{}, engine);
+        engine->addImageProvider(QStringLiteral("frame"), new grab::FrameProvider(frame));
+        engine->setInitialProperties({{ QStringLiteral("controller"), QVariant::fromValue(controller) },
+                                      { QStringLiteral("width"), frame.width() },
+                                      { QStringLiteral("height"), frame.height() }});
+        engine->load(component);
+        return engine->rootObjects().value(0);
     }
 
     Q_INVOKABLE QString checkShare(const QUrl &link, const QRect &expected)

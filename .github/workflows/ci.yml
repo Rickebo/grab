@@ -227,7 +227,7 @@ jobs:
             qt6-base-dev qt6-declarative-dev qt6-wayland libarchive-dev libcurl4-openssl-dev libpipewire-0.3-dev libxkbcommon-dev \
             qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
             qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript \
-            qml6-module-qt5compat-graphicaleffects qml6-module-org-kde-kitemmodels qml6-module-org-kde-pipewire \
+            qml6-module-qt5compat-graphicaleffects qml6-module-org-kde-kitemmodels qml6-module-org-kde-layershell qml6-module-org-kde-pipewire \
             at-spi2-core gir1.2-atspi-2.0 python3-gi
       - name: Prepare software OpenGL for virtual KWin
         run: |
