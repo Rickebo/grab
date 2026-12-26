@@ -108,6 +108,7 @@ public:
     bool windowSource() const { return windowSource_; }
     bool doubleClickConfirms() const { return config_.doubleClickConfirms; }
     bool showMagnifier() const { return config_.showMagnifier; }
+    void setConfigError(const QString &error) { configError_ = error; }
     void setWindowOptions(bool available, bool windowSource);
     QVariantMap capabilities() const;
     bool busy() const { return reply_ != nullptr || remoteThread_ != nullptr; }
@@ -119,6 +120,7 @@ public:
     Q_INVOKABLE void confirm(qreal x, qreal y, qreal width, qreal height,
                              qreal imageDisplayWidth, qreal imageDisplayHeight);
     Q_INVOKABLE void confirmFull();
+    Q_INVOKABLE bool copyImage(int x, int y, int width, int height);
     Q_INVOKABLE void chooseWindow();
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void retryCopy();
@@ -137,6 +139,7 @@ private:
     QThread *remoteThread_ = nullptr;
     QImage frame_;
     Config config_;
+    QString configError_;
     const QUrl imageUrl_;
     QTemporaryDir temporary_;
     QNetworkAccessManager network_;

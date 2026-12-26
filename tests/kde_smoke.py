@@ -48,7 +48,7 @@ def wait_for(predicate, message):
 
 def clipboard():
     try:
-        return subprocess.check_output(["wl-paste", "--no-newline"], text=True,
+        return subprocess.check_output(["wl-paste", "--type", "text", "--no-newline"], text=True,
                                        stderr=subprocess.DEVNULL, timeout=1)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
         return ""
@@ -61,7 +61,10 @@ def overlay_count(log):
 def snip(working, input_driver, url, mode, size, overlays=1):
     subprocess.run([input_driver, "move", "140", "180"], check=True, timeout=3)
     log_path = working / f"{mode}.log"
-    with background(["grab", "snip"], log_path, env={**os.environ, "WAYLAND_DEBUG": "client"}) as child:
+    env = {**os.environ, "WAYLAND_DEBUG": "client"}
+    if mode == "copy-region":
+        env.update(GRAB_SERVER_URL="", GRAB_TOKEN="")
+    with background(["grab", "snip"], log_path, env=env) as child:
         wait_for(lambda: overlay_count(log_path.read_text()) == overlays,
                  f"Grab did not open {overlays} KDE overlay surfaces")
         deadline = time.monotonic() + 18
@@ -70,6 +73,11 @@ def snip(working, input_driver, url, mode, size, overlays=1):
             if child.poll() is None:
                 subprocess.run([input_driver, mode], check=True, timeout=3)
         assert child.poll() == 0, f"grab snip {mode} did not complete"
+    if mode == "copy-region":
+        png = subprocess.check_output(["wl-paste", "--type", "image/png"], timeout=5)
+        assert struct.unpack_from(">II", png, 16) == size
+        print("Copied a region without an upload destination", flush=True)
+        return
     link = next(line for line in log_path.read_text().splitlines() if line.startswith(url + "/s/"))
     png, headers = read_url(link)
     assert headers["Content-Type"] == "image/png"
@@ -258,16 +266,25 @@ def wayland_session(working, input_driver, grabd, window_fixture, displays):
                                     "--object-path", "/org/freedesktop/impl/portal/PermissionStore", "--method",
                                     "org.freedesktop.impl.portal.PermissionStore.SetPermission",
                                     "screenshot", "true", "screenshot", app_id, "['yes']"], check=True, timeout=10)
-                subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.portal.Desktop",
-                                "--object-path", "/org/freedesktop/portal/desktop", "--method",
-                                "org.freedesktop.DBus.Properties.Get", "org.freedesktop.portal.Screenshot", "version"],
-                               check=True, timeout=15)
+                probe = ["gdbus", "call", "--session", "--dest", "org.freedesktop.portal.Desktop",
+                         "--object-path", "/org/freedesktop/portal/desktop", "--method",
+                         "org.freedesktop.DBus.Properties.Get", "org.freedesktop.portal.Screenshot", "version"]
+                if subprocess.run(probe, timeout=15).returncode:
+                    # KWin can activate the portal before its Wayland socket exists. The portal
+                    # then omits Screenshot even after the KDE backend becomes available.
+                    service = configparser.ConfigParser(interpolation=None)
+                    service.read("/usr/share/dbus-1/services/org.freedesktop.portal.Desktop.service")
+                    command = shlex.split(service["D-BUS Service"]["Exec"]) + ["--replace"]
+                    session.enter_context(background(command, working / "portal.log"))
+                    wait_for(lambda: subprocess.run(probe, timeout=5, capture_output=True).returncode == 0,
+                             "The isolated desktop did not expose a screenshot portal")
                 with run_server(grabd, working / "storage", address, url, os.environ):
                     if displays == 2:
                         snip(working, input_driver, url, "second-region", (200, 150), overlays=2)
                     else:
                         if window_fixture:
                             covered_window(working, input_driver, url, window_fixture)
+                        snip(working, input_driver, url, "copy-region", (200, 150))
                         shortcut_snip(input_driver, url)
                         snip(working, input_driver, url, "display", (960, 640))
                         dolphin_upload(working, input_driver, url)

@@ -17,7 +17,7 @@ Grab uploads screenshots, files, and folders to your own server and gives you a 
 
 1. Get the [latest release](https://github.com/Rickebo/grab/releases/latest) for macOS (Apple Silicon or Intel), Windows x64, or Linux x86-64. Extract it and follow the [desktop setup for your platform](docs/desktop.md).
 2. Open Grab and select **Settings**. Connect to your upload destination and save. If you need a destination, [start a local Grab server with Docker](docs/server.md#try-it-locally-with-docker).
-3. Run `grab snip` using the executable for your platform, drag over an area, and press <kbd>Enter</kbd> to upload and copy the share link. To share a file, run `grab upload path/to/file`.
+3. Run `grab snip` using the executable for your platform, drag over an area, and press <kbd>Enter</kbd> to upload and copy the share link. Press <kbd>Ctrl+C</kbd> to copy the image without uploading. To share a file, run `grab upload path/to/file`.
 
 You can also [bind Grab to Print Screen](docs/desktop.md#set-a-screenshot-shortcut) or [add it to Dolphin’s right-click menu](docs/desktop.md#add-the-dolphin-action).
 

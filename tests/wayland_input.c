@@ -90,7 +90,13 @@ int main(int argc, char **argv)
         }
         wl_display_roundtrip(display);
         usleep(100000);
-        key(KEY_ENTER);
+        if (strcmp(argv[1], "copy-region") == 0) {
+            org_kde_kwin_fake_input_keyboard_key(input, KEY_LEFTCTRL, 1);
+            key(KEY_C);
+            org_kde_kwin_fake_input_keyboard_key(input, KEY_LEFTCTRL, 0);
+        } else {
+            key(KEY_ENTER);
+        }
     }
     wl_display_roundtrip(display);
     wl_display_disconnect(display);

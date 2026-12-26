@@ -183,6 +183,16 @@ Window {
     }
 
     // ---- actions
+    function copyImage() {
+        if (pending || ctlBusy || guarded() || typeof controller.copyImage !== "function")
+            return;
+        if (uiState !== "selected" && uiState !== "display" && uiState !== "error")
+            return;
+        const rect = mode === "display" ? {x: 0, y: 0, w: imageWidth, h: imageHeight} : selPx;
+        if (rect && !controller.copyImage(rect.x, rect.y, rect.w, rect.h))
+            flashHint(qsTr("Could not copy the image. Check your clipboard tools."));
+    }
+
     function confirmNow() {
         if (pending || ctlBusy || guarded())
             return;
@@ -358,6 +368,8 @@ Window {
         if (ctrl && key === Qt.Key_C) {
             if (uiState === "success" || uiState === "successCopyFailed")
                 copyUrl();
+            else if (!event.isAutoRepeat)
+                copyImage();
             return;
         }
         if (!canEdit())
@@ -954,8 +966,8 @@ Window {
                     property real fullWidth: 0       // natural width measured at level 0
                     property real labelWidth: 0      // natural width measured at level 1
                     readonly property real avail: Math.max(Theme.controlHeight, overlay.width - 16 - 2 * Theme.s2)
-                    readonly property real natural: modeGroup.width + uploadButton.width + cancelButton.width
-                                                    + helpButton.width + 3 * toolbarRow.spacing
+                    readonly property real natural: modeGroup.width + copyImageButton.width + uploadButton.width + cancelButton.width
+                                                    + helpButton.width + 4 * toolbarRow.spacing
 
                     function relevel() {
                         if (level === 0)
@@ -1053,6 +1065,24 @@ Window {
                                     onRefused: (reason) => root.flashHint(reason)
                                 }
                             }
+                        }
+
+                        GButton {
+                            id: copyImageButton
+                            objectName: "copyImageButton"
+                            visible: typeof root.controller.copyImage === "function"
+                            description: qsTr("Copies the image without uploading.")
+                            showKeyHint: toolbar.level === 0
+                            iconOnly: toolbar.level === 2
+                            onImage: true
+                            variant: "ghost"
+                            iconName: "copy"
+                            text: qsTr("Copy image")
+                            keyHint: qsTr("Ctrl+C")
+                            softDisabled: !(root.uiState === "selected" || root.uiState === "display") || root.pending
+                            disabledReason: qsTr("Select an area first")
+                            onActivated: root.copyImage()
+                            onRefused: (reason) => { if (!root.pending) root.flashHint(reason); }
                         }
 
                         GButton {
@@ -1477,7 +1507,7 @@ Window {
                             { keys: qsTr("R"), what: qsTr("Region") },
                             { keys: qsTr("W"), what: qsTr("Window (not available yet)") },
                             { keys: qsTr("M"), what: qsTr("Magnifier on or off") },
-                            { keys: qsTr("Ctrl+C"), what: qsTr("Copy the link after an upload") },
+                            { keys: qsTr("Ctrl+C"), what: qsTr("Copy the image without uploading, or the link after upload") },
                             { keys: qsTr("Right-click"), what: qsTr("Clear the selection, or close when there is none") },
                             { keys: qsTr("F1 or ?"), what: qsTr("Show or hide this list") }
                         ]

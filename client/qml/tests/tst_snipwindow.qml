@@ -294,6 +294,14 @@ Item {
             verify(SelectionMath.sameRect(SelectionMath.coreCropCover(a, 3000, 600), win.selPx));
         }
 
+        function test_copyDisplayWithoutUploading() {
+            open();
+            keyClick(Qt.Key_D);
+            mouseClick(child("copyImageButton"));
+            compare(fixture.imageCopied, [0, 0, 1920, 1080]);
+            compare(fixture.confirmCount + fixture.confirmFullCount, 0);
+        }
+
         function test_displayReadout() {                     // DPI-06, SNIP-13
             open();
             keyClick(Qt.Key_D);
@@ -342,7 +350,7 @@ Item {
             open();
             keyClick(Qt.Key_Right);
             var order = ["selection", "handle-nw", "handle-n", "handle-ne", "handle-e", "handle-se", "handle-s",
-                         "handle-sw", "handle-w", "modeRegion", "modeDisplay", "modeWindow", "uploadButton",
+                         "handle-sw", "handle-w", "modeRegion", "modeDisplay", "modeWindow", "copyImageButton", "uploadButton",
                          "cancelButton", "helpButton", "selection"];
             compare(win.activeFocusItem.objectName, order[0]);
             for (var i = 1; i < order.length; i++) {
@@ -672,7 +680,7 @@ Item {
             // Wait until the collapse level has settled for this width.
             tryVerify(function () { return !isPolishScheduled(win) && dock.x >= 0 && dock.x + dock.width <= overlay.width + 0.5; }, 10000);
             verify(dock.y >= 0 && dock.y + dock.height <= overlay.height + 0.5);
-            var names = ["modeRegion", "modeDisplay", "modeWindow", "uploadButton", "cancelButton", "helpButton"];
+            var names = ["modeRegion", "modeDisplay", "modeWindow", "copyImageButton", "uploadButton", "cancelButton", "helpButton"];
             var rects = [];
             for (var i = 0; i < names.length; i++) {
                 var b = child(names[i]);
@@ -823,7 +831,7 @@ Item {
             verify(win.liveText.indexOf("Screenshot captured.") === 0);
             compare(win.title, "grab screenshot selection");
             compare(overlay.Accessible.name, "grab screenshot selection");
-            var names = ["modeRegion", "modeDisplay", "modeWindow", "uploadButton", "cancelButton", "helpButton",
+            var names = ["modeRegion", "modeDisplay", "modeWindow", "copyImageButton", "uploadButton", "cancelButton", "helpButton",
                          "abortButton", "retryButton", "errorCancelButton", "copyAgainButton", "closeButton",
                          "resultUrlField", "helpClose", "selection"];
             for (var i = 0; i < names.length; i++)
@@ -848,6 +856,9 @@ Item {
             keyClick(Qt.Key_Right);
             keyClick(Qt.Key_C, Qt.ControlModifier);
             compare(win.lastCopied, "");
+            const r = win.selPx;
+            compare(fixture.imageCopied, [r.x, r.y, r.w, r.h]);
+            compare(fixture.confirmCount + fixture.confirmFullCount, 0);
             keyClick(Qt.Key_Return);
             fixture.finishSuccess(true);
             keyClick(Qt.Key_C, Qt.ControlModifier);

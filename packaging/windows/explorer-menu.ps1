@@ -1,7 +1,7 @@
 param([switch]$Remove)
 
 $ErrorActionPreference = 'Stop'
-$grab = Join-Path $PSScriptRoot 'bin\grab.exe'
+$grab = Join-Path $PSScriptRoot 'bin\grab-desktop.exe'
 $registry = [Microsoft.Win32.Registry]::CurrentUser
 $shellKeys = @('Software\Classes\*\shell\GrabUpload', 'Software\Classes\Directory\shell\GrabUpload')
 
