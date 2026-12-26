@@ -1,6 +1,7 @@
 #include "config.h"
 #include "desktop_services.h"
 #include "login.h"
+#include "upload.h"
 #include "upload_batch.h"
 
 #include <QCommandLineParser>
@@ -8,6 +9,7 @@
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
+#include <QNetworkReply>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTextStream>
@@ -59,18 +61,8 @@ int browserSession(bool signIn)
         error = QStringLiteral("Set the server URL in grab settings or GRAB_SERVER_URL.");
     }
 
-    grab::LoginRequest request;
-    QUrl url;
-    if (error.isEmpty()) {
-        if (signIn) {
-            if (config.token.trimmed().isEmpty()) {
-                url = request.start(config.serverUrl, &error);
-            } else {
-                error = QStringLiteral("Clear the upload token in settings and GRAB_TOKEN to use browser sign-in.");
-            }
-        } else {
-            grab::forgetSession(config.serverUrl, &error);
-        }
+    if (error.isEmpty() && !signIn) {
+        grab::forgetSession(config.serverUrl, &error);
     }
     QTextStream messages(stderr);
     if (!error.isEmpty()) {
@@ -83,6 +75,28 @@ int browserSession(bool signIn)
     }
 
     QEventLoop wait;
+    if (!config.token.trimmed().isEmpty()) {
+        QNetworkAccessManager network;
+        if (auto *reply = grab::testServer(network, config, &error)) {
+            QObject::connect(reply, &QNetworkReply::finished, &wait, &QEventLoop::quit);
+            if (!reply->isFinished()) {
+                wait.exec();
+            }
+            grab::responseObject(reply, 200, &error);
+        }
+        if (!error.isEmpty()) {
+            messages << QStringLiteral("grab: ") << error << Qt::endl;
+            return 1;
+        }
+        messages << QStringLiteral("Upload token accepted. Browser sign-in is not needed.") << Qt::endl;
+        return 0;
+    }
+
+    grab::LoginRequest request;
+    QObject::connect(&request, &grab::LoginRequest::browserReady, &wait, [&](const QUrl &url) {
+        messages << QStringLiteral("Open this address in a browser on this computer to sign in:\n")
+                 << url.toString(QUrl::FullyEncoded) << Qt::endl;
+    });
     QObject::connect(&request, &grab::LoginRequest::signedIn, &wait, [&] {
         messages << QStringLiteral("Signed in.") << Qt::endl;
         wait.exit(0);
@@ -91,8 +105,7 @@ int browserSession(bool signIn)
         messages << QStringLiteral("grab: ") << message << Qt::endl;
         wait.exit(1);
     });
-    messages << QStringLiteral("Open this address in a browser on this computer to sign in:\n")
-             << url.toString(QUrl::FullyEncoded) << Qt::endl;
+    QTimer::singleShot(0, &wait, [&] { request.start(config); });
     return wait.exec();
 }
 

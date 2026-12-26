@@ -151,6 +151,18 @@ def main():
                 config.write_text(json.dumps({"serverUrl": url, "token": TEST_TOKEN,
                                                "archiveFormat": "tar.zst"}), encoding="utf-8")
 
+            saved = config.read_bytes()
+            for overrides, code, message in [
+                ({}, 0, "Upload token accepted"),
+                ({"GRAB_TOKEN": "invalid"}, 1, "rejected the upload token"),
+                ({"GRAB_CONFIG_FILE": str(workspace / "no-token.json"), "GRAB_SERVER_URL": url},
+                 1, "Browser sign-in is unavailable"),
+            ]:
+                result = subprocess.run([args.grab, "login"], env={**env, **overrides},
+                                        capture_output=True, text=True, timeout=15)
+                assert result.returncode == code and message in result.stderr, result.stderr
+                assert config.read_bytes() == saved
+
             file = workspace / "résumé + 50%.txt"
             file.write_bytes(b"grab test data\n")
             durable_link = upload(args.grab, file, env, url)

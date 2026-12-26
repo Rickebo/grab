@@ -27,6 +27,7 @@ SettingsController::SettingsController(QObject *parent, bool windowCapture)
     QString error;
     const auto saved = readConfig(&error);
     serverUrl = saved.serverUrl;
+    socks5Proxy = saved.socks5Proxy;
     token = saved.token;
     provider = saved.provider;
     remote = {
@@ -60,6 +61,7 @@ Config SettingsController::config() const
 {
     return {
         .serverUrl = serverUrl,
+        .socks5Proxy = socks5Proxy,
         .token = token,
         .archiveFormat = archiveFormat,
         .retentionDays = retentionDays,
@@ -140,15 +142,15 @@ void SettingsController::signIn()
         return;
     }
     login_ = new LoginRequest(this);
-    QString error;
-    const auto url = login_->start(serverUrl, &error);
-    if (!error.isEmpty() || !QDesktopServices::openUrl(url)) {
-        login_->deleteLater();
-        login_.clear();
-        report(QStringLiteral("error"), error.isEmpty()
-            ? QStringLiteral("Could not open a browser to sign in.") : error);
-        return;
-    }
+    connect(login_, &LoginRequest::browserReady, this, [this](const QUrl &url) {
+        if (QDesktopServices::openUrl(url)) {
+            report(QStringLiteral("signingIn"), QStringLiteral("Finish signing in in your browser."));
+        } else {
+            login_->deleteLater();
+            login_.clear();
+            report(QStringLiteral("error"), QStringLiteral("Could not open a browser to sign in."));
+        }
+    });
     connect(login_, &LoginRequest::signedIn, this, [this] {
         login_->deleteLater();
         login_.clear();
@@ -159,7 +161,8 @@ void SettingsController::signIn()
         login_.clear();
         report(QStringLiteral("error"), message);
     });
-    report(QStringLiteral("signingIn"), QStringLiteral("Finish signing in in your browser."));
+    report(QStringLiteral("signingIn"), QStringLiteral("Checking browser sign-in…"));
+    login_->start(config());
 }
 
 void SettingsController::cancelSignIn()

@@ -1,3 +1,4 @@
+#include "config.h"
 #include "upload_batch.h"
 
 #include <QTcpServer>
@@ -9,16 +10,39 @@ class UploadBatchTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void privateServerProxy()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        qputenv("GRAB_CONFIG_FILE", directory.filePath("config.json").toUtf8());
+        grab::Config config;
+        config.serverUrl = "https://example.org/grab";
+        QCOMPARE(config.serverProxy().type(), QNetworkProxy::DefaultProxy);
+        config.socks5Proxy = "socks5://127.0.0.1:1080";
+        QVERIFY(grab::validateConfig(config).isEmpty());
+        QString error;
+        QVERIFY(grab::saveConfig(config, &error));
+        const auto proxy = grab::readConfig(&error).serverProxy();
+        QCOMPARE(proxy.type(), QNetworkProxy::Socks5Proxy);
+        QCOMPARE(proxy.hostName(), QStringLiteral("127.0.0.1"));
+        QCOMPARE(proxy.port(), 1080);
+        QVERIFY(proxy.capabilities().testFlag(QNetworkProxy::HostNameLookupCapability));
+        config.socks5Proxy = "http://localhost:1080";
+        QVERIFY(!grab::validateConfig(config).isEmpty());
+    }
+
     void upload_data()
     {
-        QTest::addColumn<bool>("cancel");
-        QTest::newRow("cancel pending request and skip next file") << true;
-        QTest::newRow("proxy rejects upload") << false;
+        QTest::addColumn<int>("status");
+        QTest::newRow("cancel pending request and skip next file") << 0;
+        QTest::newRow("proxy rejects upload") << 413;
+        QTest::newRow("private network required") << 403;
     }
 
     void upload()
     {
-        QFETCH(bool, cancel);
+        QFETCH(int, status);
+        const bool cancel = status == 0;
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         QTemporaryDir directory;
@@ -44,7 +68,8 @@ private slots:
                 if (cancel) {
                     batch.cancel();
                 } else {
-                    socket->write("HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r\n\r\n");
+                    socket->write("HTTP/1.1 " + QByteArray::number(status)
+                                  + " Rejected\r\nContent-Length: 0\r\n\r\n");
                     socket->disconnectFromHost();
                 }
             });
@@ -62,7 +87,7 @@ private slots:
             QVERIFY(batch.errors.isEmpty());
         } else {
             QCOMPARE(batch.errors.size(), 1);
-            QVERIFY(batch.errors.first().contains("413"));
+            QVERIFY(batch.errors.first().contains(QString::number(status)));
             QVERIFY(batch.errors.first().contains("proxy"));
         }
     }

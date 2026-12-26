@@ -94,18 +94,46 @@ LoginRequest::LoginRequest(QObject *parent) : QObject(parent)
     });
 }
 
-QUrl LoginRequest::start(const QString &server, QString *error)
+void LoginRequest::start(const Config &config)
 {
-    auto url = serverEndpoint(server, QStringLiteral("/auth/login"));
+    const auto error = validateConfig(config);
+    if (!error.isEmpty()) {
+        emit failed(error);
+        return;
+    }
+    const auto url = serverEndpoint(config.serverUrl, QStringLiteral("/auth/login"));
     if (!supportsBrowserLogin(url)) {
-        *error = QStringLiteral("Use an HTTPS server URL to sign in.");
-        return {};
+        emit failed(tr("Use an HTTPS server URL to sign in."));
+        return;
     }
+    server_ = config.serverUrl;
+    network_.setProxy(config.serverProxy());
+    // An enabled login route rejects missing parameters with 400 without creating a grant.
+    QNetworkRequest probe(url);
+    probe.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    probe.setTransferTimeout(10000);
+    auto *reply = network_.head(probe);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, url] {
+        reply->deleteLater();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (status == 404) {
+            emit failed(tr("Browser sign-in is unavailable at this server URL. Use an upload token or check the URL."));
+        } else if (status == 403) {
+            emit failed(tr("Sign-in access denied (HTTP 403). Check your VPN, DNS and proxy access to the server."));
+        } else if (!status || status >= 500) {
+            emit failed(tr("Cannot reach the sign-in service. %1").arg(reply->errorString()));
+        } else {
+            openCallback(url);
+        }
+    });
+}
+
+void LoginRequest::openCallback(QUrl url)
+{
     if (!listener_.listen(QHostAddress::LocalHost)) {
-        *error = QStringLiteral("Could not start the local sign-in callback: %1").arg(listener_.errorString());
-        return {};
+        emit failed(tr("Could not start the local sign-in callback: %1").arg(listener_.errorString()));
+        return;
     }
-    server_ = server;
     state_ = randomVerifier();
     verifier_ = randomVerifier();
     const auto challenge = QCryptographicHash::hash(verifier_, QCryptographicHash::Sha256)
@@ -116,7 +144,7 @@ QUrl LoginRequest::start(const QString &server, QString *error)
     query.addQueryItem(QStringLiteral("challenge"), QString::fromLatin1(challenge));
     url.setQuery(query);
     timeout_.start(300000);
-    return url;
+    emit browserReady(url);
 }
 
 void LoginRequest::receiveConnection()
