@@ -7,6 +7,8 @@
 
 namespace grab {
 
+struct Config;
+
 QString uploadCredential(const QString &server, const QString &token, QString *error);
 bool forgetSession(const QString &server, QString *error);
 
@@ -16,13 +18,15 @@ class LoginRequest : public QObject
 
 public:
     explicit LoginRequest(QObject *parent = nullptr);
-    QUrl start(const QString &server, QString *error);
+    void start(const Config &config);
 
 signals:
+    void browserReady(const QUrl &url);
     void signedIn();
     void failed(const QString &error);
 
 private:
+    void openCallback(QUrl url);
     void receiveConnection();
     void exchange(const QByteArray &code);
 

@@ -65,11 +65,21 @@ you move Grab. Pass `-Remove` to remove the action from your account.
 ## Connect to a destination
 
 For a [Grab server](server.md), enter its URL and upload token in **Settings**.
-Use **Sign in with browser** if your server has OpenID Connect enabled. Save to
-apply the settings to the desktop and command line. `grab login` prints a browser
-sign-in URL for the configured HTTP destination. Open it on the computer running
-Grab. The desktop and command line reuse the saved sign-in until it expires.
-`grab logout` removes the local session.
+Save to apply the settings to the desktop and command line. A static upload
+token works until the server operator changes or removes it. With a saved token,
+`grab login` checks that the server accepts it without changing your settings.
+
+For a server with OpenID Connect enabled, leave the token empty and choose **Sign
+in with browser** or run `grab login`. Open the printed address on the computer
+running Grab within five minutes. Browser sessions last 24 hours by default.
+`grab logout` removes the local session and leaves static tokens alone.
+
+For a private server, HTTP 403 can mean that the request went through a public
+proxy. Check VPN access and DNS before changing credentials. If your VPN provides
+a SOCKS5 proxy, set `"socks5Proxy": "socks5://127.0.0.1:1080"` in Grab's
+`config.json`, using your proxy's actual port. Grab sends its server requests and
+DNS lookups through that proxy. Browser links still use the browser's network
+settings. Remove the field to restore the default network route.
 
 Choose ZIP or TAR.ZST for folders and a retention period within the server's
 limits. Select **Server default** to use the destination's policy. Folder archives

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QJsonObject>
+#include <QNetworkProxy>
 #include <QString>
 #include <QUrl>
 
@@ -8,6 +9,7 @@ namespace grab {
 
 struct Config {
     QString serverUrl;
+    QString socks5Proxy;
     QString token;
     QString archiveFormat = QStringLiteral("zip");
     int retentionDays = 0;
@@ -24,6 +26,7 @@ struct Config {
     bool doubleClickConfirms = false;
     bool showMagnifier = true;
 
+    QNetworkProxy serverProxy() const;
     bool usesGrabServer() const { return provider == QStringLiteral("http"); }
 };
 

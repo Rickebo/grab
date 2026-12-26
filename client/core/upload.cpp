@@ -14,8 +14,10 @@
 namespace grab {
 namespace {
 
-QNetworkRequest requestFor(const Config &config, const QString &route, const QString &credential)
+QNetworkRequest requestFor(QNetworkAccessManager &network, const Config &config,
+                           const QString &route, const QString &credential)
 {
+    network.setProxy(config.serverProxy());
     QNetworkRequest request(serverEndpoint(config.serverUrl, route));
     request.setRawHeader("Authorization", "Bearer " + credential.toUtf8());
     request.setAttribute(QNetworkRequest::User, config.token.trimmed().isEmpty());
@@ -45,7 +47,7 @@ QNetworkReply *sendUpload(QNetworkAccessManager &network, const Config &config, 
         return nullptr;
     }
 
-    QNetworkRequest request = requestFor(config, QStringLiteral("/api/v1/uploads"), credential);
+    QNetworkRequest request = requestFor(network, config, QStringLiteral("/api/v1/uploads"), credential);
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("name"), QString::fromLatin1(QUrl::toPercentEncoding(info.fileName())));
     if (config.retentionDays > 0) {
@@ -72,7 +74,7 @@ QNetworkReply *testServer(QNetworkAccessManager &network, const Config &config, 
     if (!error->isEmpty()) {
         return nullptr;
     }
-    return network.get(requestFor(config, QStringLiteral("/api/v1/status"), credential));
+    return network.get(requestFor(network, config, QStringLiteral("/api/v1/status"), credential));
 }
 
 QJsonObject responseObject(QNetworkReply *reply, int expectedStatus, QString *error)
@@ -88,6 +90,8 @@ QJsonObject responseObject(QNetworkReply *reply, int expectedStatus, QString *er
             *error = reply->request().attribute(QNetworkRequest::User).toBool()
                 ? QStringLiteral("The server rejected the session. Sign in again in grab settings or run grab login.")
                 : QStringLiteral("The server rejected the upload token. Check it in grab settings.");
+        } else if (status == 403 && message.isEmpty()) {
+            *error = QStringLiteral("Access denied (HTTP 403). Check your VPN, DNS and proxy access to the server.");
         } else if (status == 413 && message.isEmpty()) {
             *error = QStringLiteral("File too large (HTTP 413). Check the server and reverse proxy upload limits.");
         } else if (!message.isEmpty()) {
@@ -114,7 +118,7 @@ QNetworkReply *listUploads(QNetworkAccessManager &network, const Config &config,
     if (!error->isEmpty()) {
         return nullptr;
     }
-    auto request = requestFor(config, QStringLiteral("/api/v1/uploads"), credential);
+    auto request = requestFor(network, config, QStringLiteral("/api/v1/uploads"), credential);
     if (!before.isEmpty()) {
         QUrlQuery query;
         query.addQueryItem(QStringLiteral("before"), before);
@@ -133,7 +137,7 @@ QNetworkReply *deleteUpload(QNetworkAccessManager &network, const Config &config
         return nullptr;
     }
     const QString route = QStringLiteral("/api/v1/uploads/") + id;
-    return network.deleteResource(requestFor(config, route, credential));
+    return network.deleteResource(requestFor(network, config, route, credential));
 }
 
 QUrl uploadUrl(QNetworkReply *reply, QString *error)

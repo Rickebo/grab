@@ -61,6 +61,7 @@ private:
     void report(const QString &kind, const QString &message);
 
     QString serverUrl;
+    QString socks5Proxy;
     QString provider;
     QVariantMap remote;
     QString token;

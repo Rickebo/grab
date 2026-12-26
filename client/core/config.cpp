@@ -42,6 +42,7 @@ Config readConfig(QString *error)
     const auto object = document.object();
     return {
         .serverUrl = object.value(QStringLiteral("serverUrl")).toString(),
+        .socks5Proxy = object.value(QStringLiteral("socks5Proxy")).toString(),
         .token = object.value(QStringLiteral("token")).toString(),
         .archiveFormat = object.value(QStringLiteral("archiveFormat")).toString(QStringLiteral("zip")),
         .retentionDays = object.value(QStringLiteral("retentionDays")).toInt(),
@@ -99,6 +100,7 @@ bool saveConfig(const Config &config, QString *error)
 {
     const QJsonObject data {
         { QStringLiteral("serverUrl"), config.serverUrl.trimmed() },
+        { QStringLiteral("socks5Proxy"), config.socks5Proxy },
         { QStringLiteral("token"), config.token.trimmed() },
         { QStringLiteral("archiveFormat"), config.archiveFormat },
         { QStringLiteral("retentionDays"), config.retentionDays },
@@ -150,6 +152,15 @@ bool supportsBrowserLogin(const QUrl &url)
                 || QHostAddress(url.host()).isLoopback()));
 }
 
+QNetworkProxy Config::serverProxy() const
+{
+    if (socks5Proxy.isEmpty()) {
+        return {};
+    }
+    const QUrl proxy(socks5Proxy);
+    return QNetworkProxy(QNetworkProxy::Socks5Proxy, proxy.host(), proxy.port());
+}
+
 QString validateConfig(const Config &config)
 {
     if (config.archiveFormat != QStringLiteral("zip") && config.archiveFormat != QStringLiteral("tar.zst")) {
@@ -164,6 +175,14 @@ QString validateConfig(const Config &config)
     }
     if (!config.usesGrabServer()) {
         return validateRemoteDestination(config);
+    }
+    if (!config.socks5Proxy.isEmpty()) {
+        const QUrl proxy(config.socks5Proxy, QUrl::StrictMode);
+        if (!proxy.isValid() || proxy.scheme() != QStringLiteral("socks5") || proxy.host().isEmpty()
+            || proxy.port() < 1 || !proxy.userInfo().isEmpty() || !proxy.path().isEmpty()
+            || proxy.hasQuery() || proxy.hasFragment()) {
+            return QStringLiteral("Set socks5Proxy to socks5://host:port or leave it empty.");
+        }
     }
     if (serverBaseUrl(config.serverUrl).isEmpty()) {
         return QStringLiteral("Enter an HTTP or HTTPS server URL.");
