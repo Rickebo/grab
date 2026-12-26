@@ -48,7 +48,7 @@ def wait_for(predicate, message):
 
 def clipboard():
     try:
-        return subprocess.check_output(["wl-paste", "--no-newline"], text=True,
+        return subprocess.check_output(["wl-paste", "--type", "text", "--no-newline"], text=True,
                                        stderr=subprocess.DEVNULL, timeout=1)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
         return ""
@@ -61,7 +61,10 @@ def overlay_count(log):
 def snip(working, input_driver, url, mode, size, overlays=1):
     subprocess.run([input_driver, "move", "140", "180"], check=True, timeout=3)
     log_path = working / f"{mode}.log"
-    with background(["grab", "snip"], log_path, env={**os.environ, "WAYLAND_DEBUG": "client"}) as child:
+    env = {**os.environ, "WAYLAND_DEBUG": "client"}
+    if mode == "copy-region":
+        env.update(GRAB_SERVER_URL="", GRAB_TOKEN="")
+    with background(["grab", "snip"], log_path, env=env) as child:
         wait_for(lambda: overlay_count(log_path.read_text()) == overlays,
                  f"Grab did not open {overlays} KDE overlay surfaces")
         deadline = time.monotonic() + 18
@@ -70,6 +73,11 @@ def snip(working, input_driver, url, mode, size, overlays=1):
             if child.poll() is None:
                 subprocess.run([input_driver, mode], check=True, timeout=3)
         assert child.poll() == 0, f"grab snip {mode} did not complete"
+    if mode == "copy-region":
+        png = subprocess.check_output(["wl-paste", "--type", "image/png"], timeout=5)
+        assert struct.unpack_from(">II", png, 16) == size
+        print("Copied a region without an upload destination", flush=True)
+        return
     link = next(line for line in log_path.read_text().splitlines() if line.startswith(url + "/s/"))
     png, headers = read_url(link)
     assert headers["Content-Type"] == "image/png"
@@ -268,6 +276,7 @@ def wayland_session(working, input_driver, grabd, window_fixture, displays):
                     else:
                         if window_fixture:
                             covered_window(working, input_driver, url, window_fixture)
+                        snip(working, input_driver, url, "copy-region", (200, 150))
                         shortcut_snip(input_driver, url)
                         snip(working, input_driver, url, "display", (960, 640))
                         dolphin_upload(working, input_driver, url)

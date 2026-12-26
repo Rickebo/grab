@@ -4,9 +4,9 @@
 
 Download the Linux x86-64 archive from
 [GitHub Releases](https://github.com/Rickebo/grab/releases/latest) and extract it.
-The archive needs system Qt 6.10 or later (including Qt Quick and the Qt Wayland
-plugin), libarchive, libcurl, and PipeWire. For clipboard links, install
-`wl-clipboard` on Wayland or `xclip` on X11. Dolphin notifications use `notify-send`
+The archive needs system Qt 6.10 or later (including Qt Widgets, Qt Quick and the Qt Wayland
+plugin), libarchive, libcurl, and PipeWire. For clipboard images and links, install
+`wl-clipboard` on Wayland or `xclip` on X11. Screenshot notifications use `notify-send`
 when available.
 
 On KDE Wayland, install the LayerShellQt QML module for an overlay without a
@@ -122,7 +122,9 @@ returns the matching public URL.
 
 Choose the starting capture mode in **Settings**. Drag a region within a display
 or choose **Display** on the overlay you want to capture, then press <kbd>Enter</kbd>
-to upload. Press <kbd>Esc</kbd> to cancel. Multi-display selection on Wayland
+to upload. Choose **Copy image** or press <kbd>Ctrl+C</kbd> to copy the selection
+without uploading. This also works without a configured server. After uploading,
+<kbd>Ctrl+C</kbd> copies the link. Press <kbd>Esc</kbd> to cancel. Multi-display selection on Wayland
 requires a screenshot portal that returns all connected displays.
 Choose **Window** in the overlay or run `grab window` to open the window picker.
 Window capture requires a Linux ScreenCast portal that offers window sources.
@@ -142,7 +144,7 @@ link. **Settings** opens the destination, capture, and archive preferences.
 ## Add the Dolphin action
 
 From the extracted release directory, run the following command and reopen
-Dolphin. Make sure `grab` is on your desktop session's PATH.
+Dolphin. Make sure `grab-desktop` is on your desktop session's PATH.
 
 ```sh
 install -Dm755 share/kio/servicemenus/grab-upload.desktop \
@@ -151,3 +153,14 @@ install -Dm755 share/kio/servicemenus/grab-upload.desktop \
 
 Right-click a file or folder and choose **Upload and copy link**. From the command
 line, `grab upload <path>` uploads a file or folder and prints the share URL.
+
+## Track file manager uploads on KDE and Windows
+
+Reinstall the Dolphin action or rerun the Explorer menu script after upgrading.
+Hover over the Grab tray icon for progress or right-click it and choose **Cancel
+upload**. Longer uploads also show a progress window. Canceling stops the current
+transfer and skips remaining items. Already uploaded files stay online and Grab
+copies their links. On success Grab requests a system sound and a notification.
+
+If you see HTTP 413, the server or a reverse proxy rejected the upload size.
+Check both limits or try a smaller file.

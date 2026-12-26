@@ -7,6 +7,7 @@
 #include <QDirListing>
 #include <QFile>
 #include <QFileInfo>
+#include <QThread>
 #include <memory>
 
 namespace grab {
@@ -46,6 +47,9 @@ bool addItem(archive *writer, const QFileInfo &info, const QDir &parent, QString
         }
         qint64 remaining = info.size();
         while (remaining > 0) {
+            if (QThread::currentThread()->isInterruptionRequested()) {
+                return false;
+            }
             const QByteArray bytes = input.read(qMin<qint64>(remaining, 64 * 1024));
             if (bytes.isEmpty()) {
                 *error = QStringLiteral("File changed or could not be read: %1").arg(info.fileName());
@@ -109,6 +113,9 @@ bool archiveDirectory(const QString &directory, const QString &format, const QSt
     }
     using Flag = QDirListing::IteratorFlag;
     for (const auto &item : QDirListing(root.absoluteFilePath(), Flag::Recursive | Flag::IncludeHidden)) {
+        if (QThread::currentThread()->isInterruptionRequested()) {
+            return false;
+        }
         const QFileInfo info = item.fileInfo();
         if (!info.isSymLink() && (info.isFile() || info.isDir()) && !addItem(writer.get(), info, parent, error)) {
             return false;

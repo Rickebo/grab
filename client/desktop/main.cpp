@@ -11,7 +11,7 @@
 #include "finder_service.h"
 #endif
 
-#include <QGuiApplication>
+#include <QApplication>
 #include <QPointer>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
@@ -23,6 +23,10 @@
 #include <functional>
 #include <memory>
 #include <vector>
+
+namespace grab {
+int uploadFromDesktop(QApplication &app, const QStringList &paths);
+}
 
 namespace {
 
@@ -61,8 +65,15 @@ void prepareKdeOverlay(QQmlApplicationEngine &engine, QQuickWindow *window)
 
 int main(int argc, char **argv)
 {
-    QGuiApplication app(argc, argv);
+    QApplication app(argc, argv);
     QGuiApplication::setApplicationName(QStringLiteral("grab"));
+    if (app.arguments().value(1) == QStringLiteral("upload")) {
+        const auto paths = app.arguments().mid(3);
+        if (app.arguments().value(2) != QStringLiteral("--") || paths.isEmpty()) {
+            return 2;
+        }
+        return grab::uploadFromDesktop(app, paths);
+    }
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     bool canCaptureWindow = false;
@@ -113,14 +124,6 @@ int main(int argc, char **argv)
 
     QString error;
     const auto config = grab::withEnvironmentOverrides(grab::readConfig(&error));
-    if (error.isEmpty()) {
-        error = grab::validateConfig(config);
-    }
-    if (!error.isEmpty()) {
-        reportError(error + QStringLiteral(" Open grab settings to configure uploads."));
-        return 1;
-    }
-
     app.setQuitOnLastWindowClosed(false);
     QPointer<QScreen> screen = grab::captureScreen();
     std::vector<std::unique_ptr<QQmlApplicationEngine>> previews;
@@ -133,6 +136,7 @@ int main(int argc, char **argv)
         for (const auto &frame : frames) {
             auto preview = std::make_unique<QQmlApplicationEngine>();
             auto *controller = new grab::SnipController(frame.image, config, preview.get());
+            controller->setConfigError(error);
             controller->setWindowOptions(canCaptureWindow, windowSource);
             preview->addImageProvider(QStringLiteral("frame"), new grab::FrameProvider(frame.image));
             auto *window = openWindow(*preview, QStringLiteral("SnipWindow"), *controller);

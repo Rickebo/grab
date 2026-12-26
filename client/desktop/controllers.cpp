@@ -4,9 +4,12 @@
 #include "remote_upload.h"
 #include "upload.h"
 
+#include <QBuffer>
+#include <QClipboard>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
+#include <QGuiApplication>
 #include <QNetworkReply>
 #include <QTextStream>
 #include <QTimer>
@@ -254,6 +257,31 @@ void SnipController::confirm(qreal x, qreal y, qreal width, qreal height,
     upload(pixels);
 }
 
+bool SnipController::copyImage(int x, int y, int width, int height)
+{
+    const QRect pixels(x, y, width, height);
+    if (busy() || !resultUrl.isEmpty() || pixels.isEmpty() || !frame_.rect().contains(pixels)) {
+        return false;
+    }
+    const QImage image = frame_.copy(pixels);
+    if (image.isNull()) {
+        return false;
+    }
+#ifdef Q_OS_LINUX
+    // The clipboard owner needs to outlive the screenshot overlay.
+    QBuffer png;
+    if (!png.open(QIODevice::WriteOnly) || !image.save(&png, "PNG")
+        || !copyToClipboard(png.data(), QStringLiteral("image/png"))) {
+        return false;
+    }
+#else
+    QGuiApplication::clipboard()->setImage(image);
+#endif
+    showNotification(tr("Image copied"));
+    emit closed(false);
+    return true;
+}
+
 void SnipController::confirmFull()
 {
     upload(frame_.rect());
@@ -293,6 +321,11 @@ void SnipController::upload(const QRect &pixels)
     }
     if (pixels.isEmpty()) {
         report(QStringLiteral("error"), QStringLiteral("Drag to select a region first."));
+        return;
+    }
+    const auto configError = configError_.isEmpty() ? validateConfig(config_) : configError_;
+    if (!configError.isEmpty()) {
+        report(QStringLiteral("error"), configError + tr(" Open Grab settings to configure uploads."));
         return;
     }
     if (!temporary_.isValid()) {

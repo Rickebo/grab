@@ -27,6 +27,12 @@ QtObject {
         startUpload();
     }
 
+    property var imageCopied: null
+    function copyImage(x, y, w, h) {
+        imageCopied = [x, y, w, h];
+        return true;
+    }
+
     function confirmFull() {
         confirmFullCount++;
         startUpload();

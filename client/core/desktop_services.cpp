@@ -5,17 +5,17 @@
 
 namespace grab {
 
-bool copyShareUrl(const QString &url)
+bool copyToClipboard(const QByteArray &data, const QString &mimeType)
 {
     QString tool;
     QStringList arguments;
 #ifdef Q_OS_LINUX
     if (qEnvironmentVariableIsSet("WAYLAND_DISPLAY")) {
         tool = QStringLiteral("wl-copy");
-        arguments = { QStringLiteral("--type"), QStringLiteral("text/plain") };
+        arguments = { QStringLiteral("--type"), mimeType };
     } else if (qEnvironmentVariableIsSet("DISPLAY")) {
         tool = QStringLiteral("xclip");
-        arguments = { QStringLiteral("-selection"), QStringLiteral("clipboard") };
+        arguments = { QStringLiteral("-selection"), QStringLiteral("clipboard"), QStringLiteral("-target"), mimeType };
     }
 #elif defined(Q_OS_MACOS)
     tool = QStringLiteral("pbcopy");
@@ -33,9 +33,14 @@ bool copyShareUrl(const QString &url)
     if (!process.waitForStarted(2000)) {
         return false;
     }
-    process.write(url.toUtf8());
+    process.write(data);
     process.closeWriteChannel();
     return process.waitForFinished(2000) && process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
+}
+
+bool copyShareUrl(const QString &url)
+{
+    return copyToClipboard(url.toUtf8(), QStringLiteral("text/plain"));
 }
 
 void showNotification(const QString &message)

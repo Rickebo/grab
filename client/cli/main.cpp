@@ -1,24 +1,16 @@
-#include "directory_archive.h"
 #include "config.h"
 #include "desktop_services.h"
 #include "login.h"
-#include "remote_upload.h"
-#include "upload.h"
+#include "upload_batch.h"
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
-#include <QFileInfo>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
-#include <QNetworkRequest>
 #include <QProcess>
 #include <QStandardPaths>
-#include <QTemporaryDir>
 #include <QTextStream>
-#include <memory>
 
 #ifdef Q_OS_UNIX
 #include <unistd.h>
@@ -104,87 +96,24 @@ int browserSession(bool signIn)
     return wait.exec();
 }
 
-QUrl uploadFile(QNetworkAccessManager &network, const grab::Config &config, const QString &path, QString *error)
-{
-    if (!config.usesGrabServer()) {
-        return grab::uploadToRemote(config, path, error);
-    }
-    std::unique_ptr<QNetworkReply> reply(grab::sendUpload(network, config, path, error));
-    if (!reply) {
-        return {};
-    }
-    QEventLoop loop;
-    QObject::connect(reply.get(), &QNetworkReply::finished, &loop, &QEventLoop::quit);
-    if (!reply->isFinished()) {
-        loop.exec();
-    }
-    const auto url = grab::uploadUrl(reply.get(), error);
-    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    if (!error->isEmpty() && (status == 0 || status >= 500)) {
-        *error += QStringLiteral(" Check the server, then retry the upload.");
-    }
-    return url;
-}
-
 int uploadPaths(const QStringList &paths, bool desktopNotification)
 {
-    QString error;
-    const auto config = grab::withEnvironmentOverrides(grab::readConfig(&error));
-    if (error.isEmpty()) {
-        error = grab::validateConfig(config);
-    }
-    if (!error.isEmpty()) {
-        error += QStringLiteral(" Open grab settings to configure uploads.");
-        QTextStream(stderr) << QStringLiteral("grab: ") << error << Qt::endl;
-        if (desktopNotification) {
+    grab::UploadBatch batch(paths);
+    batch.start();
+    batch.wait();
+    if (desktopNotification) {
+        for (const auto &error : batch.errors) {
             grab::showNotification(error);
         }
-        return 1;
     }
-
-    QStringList urls;
-    bool failed = false;
-    QNetworkAccessManager network;
-    QTextStream output(stdout);
-    QTextStream errors(stderr);
-    for (const auto &path : paths) {
-        const QFileInfo info(QDir::cleanPath(QFileInfo(path).absoluteFilePath()));
-        QString uploadPath = info.absoluteFilePath();
-        std::unique_ptr<QTemporaryDir> temporary;
-        error.clear();
-        if (info.isDir()) {
-            temporary = std::make_unique<QTemporaryDir>(QDir::temp().filePath(QStringLiteral("grab-archive-XXXXXX")));
-            if (!temporary->isValid()) {
-                error = temporary->errorString();
-            } else {
-                uploadPath = temporary->filePath(info.fileName() + QLatin1Char('.') + config.archiveFormat);
-                grab::archiveDirectory(info.absoluteFilePath(), config.archiveFormat, uploadPath, &error);
-            }
-        }
-
-        if (error.isEmpty()) {
-            const auto url = uploadFile(network, config, uploadPath, &error);
-            if (url.isValid() && !url.isEmpty()) {
-                const QString link = url.toString(QUrl::FullyEncoded);
-                urls.append(link);
-                output << link << Qt::endl;
-            }
-        }
-        if (!error.isEmpty()) {
-            failed = true;
-            errors << QStringLiteral("grab: ") << path << QStringLiteral(": ") << error << Qt::endl;
-            if (desktopNotification) {
-                grab::showNotification(error);
-            }
-        }
-    }
-    if (!urls.isEmpty()) {
-        const bool copied = grab::copyShareUrl(urls.join(QLatin1Char('\n')));
+    if (!batch.links.isEmpty()) {
+        const auto links = batch.links.join(QLatin1Char('\n'));
+        const bool copied = grab::copyShareUrl(links);
         if (desktopNotification) {
-            grab::showNotification(copied ? QStringLiteral("Share link copied") : urls.join(QLatin1Char('\n')));
+            grab::showNotification(copied ? QStringLiteral("Share link copied") : links);
         }
     }
-    return failed ? 1 : 0;
+    return batch.errors.isEmpty() ? 0 : 1;
 }
 
 }

@@ -88,6 +88,8 @@ QJsonObject responseObject(QNetworkReply *reply, int expectedStatus, QString *er
             *error = reply->request().attribute(QNetworkRequest::User).toBool()
                 ? QStringLiteral("The server rejected the session. Sign in again in grab settings or run grab login.")
                 : QStringLiteral("The server rejected the upload token. Check it in grab settings.");
+        } else if (status == 413 && message.isEmpty()) {
+            *error = QStringLiteral("File too large (HTTP 413). Check the server and reverse proxy upload limits.");
         } else if (!message.isEmpty()) {
             const auto authorization = reply->request().rawHeader("Authorization");
             const auto token = QString::fromUtf8(authorization.mid(7));

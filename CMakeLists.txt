@@ -25,6 +25,7 @@ add_library(grab-core STATIC
     client/core/login.cpp
     client/core/remote_upload.cpp
     client/core/upload.cpp
+    client/core/upload_batch.cpp
 )
 target_include_directories(grab-core PUBLIC client/core)
 target_link_libraries(grab-core PUBLIC Qt6::Core Qt6::Network PRIVATE LibArchive::LibArchive CURL::libcurl)
@@ -40,7 +41,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 endif()
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Gui Qml Quick QuickControls2)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Gui Qml Quick QuickControls2)
 add_library(grab-capture STATIC client/platform/capture.cpp)
 target_include_directories(grab-capture PUBLIC client/platform)
 target_link_libraries(grab-capture PUBLIC Qt6::Gui)
@@ -58,8 +59,8 @@ endif()
 add_library(grab-controllers STATIC client/desktop/controllers.cpp client/desktop/history.cpp)
 target_include_directories(grab-controllers PUBLIC client/desktop)
 target_link_libraries(grab-controllers PUBLIC grab-core Qt6::Gui)
-qt_add_executable(grab-desktop WIN32 MACOSX_BUNDLE client/desktop/main.cpp)
-target_link_libraries(grab-desktop PRIVATE grab-controllers grab-capture Qt6::Qml Qt6::Quick Qt6::QuickControls2)
+qt_add_executable(grab-desktop WIN32 MACOSX_BUNDLE client/desktop/main.cpp client/desktop/file_upload.cpp)
+target_link_libraries(grab-desktop PRIVATE grab-controllers grab-capture Qt6::Widgets Qt6::Qml Qt6::Quick Qt6::QuickControls2)
 set_target_properties(grab-desktop PROPERTIES
     MACOSX_BUNDLE_BUNDLE_NAME Grab
     MACOSX_BUNDLE_GUI_IDENTIFIER com.rickebo.grab
@@ -120,6 +121,9 @@ if(BUILD_TESTING)
     add_executable(grab-window-fixture tests/window_fixture.cpp)
     target_link_libraries(grab-window-fixture PRIVATE Qt6::Gui)
     find_package(Qt6 6.8 REQUIRED COMPONENTS Test QuickTest)
+    qt_add_executable(grab-upload-tests tests/upload_batch_test.cpp)
+    target_link_libraries(grab-upload-tests PRIVATE grab-core Qt6::Test)
+    add_test(NAME grab-upload-batch COMMAND grab-upload-tests)
     qt_add_executable(grab-capture-tests tests/capture_test.cpp)
     target_link_libraries(grab-capture-tests PRIVATE grab-capture Qt6::Test)
     add_test(NAME grab-capture-geometry COMMAND grab-capture-tests)
