@@ -266,10 +266,18 @@ def wayland_session(working, input_driver, grabd, window_fixture, displays):
                                     "--object-path", "/org/freedesktop/impl/portal/PermissionStore", "--method",
                                     "org.freedesktop.impl.portal.PermissionStore.SetPermission",
                                     "screenshot", "true", "screenshot", app_id, "['yes']"], check=True, timeout=10)
-                subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.portal.Desktop",
-                                "--object-path", "/org/freedesktop/portal/desktop", "--method",
-                                "org.freedesktop.DBus.Properties.Get", "org.freedesktop.portal.Screenshot", "version"],
-                               check=True, timeout=15)
+                probe = ["gdbus", "call", "--session", "--dest", "org.freedesktop.portal.Desktop",
+                         "--object-path", "/org/freedesktop/portal/desktop", "--method",
+                         "org.freedesktop.DBus.Properties.Get", "org.freedesktop.portal.Screenshot", "version"]
+                if subprocess.run(probe, timeout=15).returncode:
+                    # KWin can activate the portal before its Wayland socket exists. The portal
+                    # then omits Screenshot even after the KDE backend becomes available.
+                    service = configparser.ConfigParser(interpolation=None)
+                    service.read("/usr/share/dbus-1/services/org.freedesktop.portal.Desktop.service")
+                    command = shlex.split(service["D-BUS Service"]["Exec"]) + ["--replace"]
+                    session.enter_context(background(command, working / "portal.log"))
+                    wait_for(lambda: subprocess.run(probe, timeout=5, capture_output=True).returncode == 0,
+                             "The isolated desktop did not expose a screenshot portal")
                 with run_server(grabd, working / "storage", address, url, os.environ):
                     if displays == 2:
                         snip(working, input_driver, url, "second-region", (200, 150), overlays=2)
